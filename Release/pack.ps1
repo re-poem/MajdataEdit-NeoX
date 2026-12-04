@@ -92,7 +92,7 @@ $packArgs = @(
 	'--packDir', $stagePath
 	'--channel', 'win'
 	'--mainExe', $mainExe
-	'--packTitle', 'MajdataEdit NeoX'
+	'--packTitle', 'MajdataEdit-NeoX'
 	'--packAuthors', 're-poem'
 	'--outputDir', $outPath
 	'--noInst'
