@@ -69,6 +69,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             () => Maidata is { } editing ? MaidataFile.Deparse(editing) : null,
             () => Settings.EditSetting);
 
+        // 外部改动回调在 UI 线程上发（见 MaidataWatcher），可以直接进 VM 流程。
+        _maidataWatcher.Changed += () => _ = OnMaidataChangedExternallyAsync();
+
         // 会话标记：先把本次标脏，同时拿到「上次没正常退出」的证据。
         // 读不懂（库打不开 / 权限）时当作正常退出，宁可少提示一次，不要每次开机都弹。
         _session = new SessionStore(MajEnv.DatabaseFile);
@@ -107,7 +110,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             // 恢复/打开都会换掉当前谱面：先过一遍未保存确认。用户取消时返回 true，
             // 免得恢复面板把「取消」当成失败报出来（此时文件可能已经写过）。
             async chart => !await ConfirmLeaveChartAsync() || await OpenChartAsync(chart.Folder),
-            () => _autoSave.Suppress());
+            SuppressSelfWrites);
 
 
 
@@ -407,7 +410,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         newValue?.PropertyChanged += Maidata_PropertyChanged;
         if (newValue is not null && _chartFolder is not null)
             LoadChartEditRecord(_chartFolder.SessionKey);
-        _ = ParseAsync();
+        _ = DebouncedMaidataChanged();
     }
     private void Maidata_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -583,13 +586,19 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _chartFolder = chart;
         _recordedChartPath = null;
         _chartEditTimer.Reset();
+        // 换谱面就换监听目标；非本地路径（Android content://、Browser）这里会自己关掉。
+        _maidataWatcher.Watch(chart.MaidataLocalPath);
+
+        // 先 Load，然后从 Maidata 的 Changed 进行 Parse
+        // 在 View 中它们之间其实是独立的，其它的不一定
+        TrackInfo = await ReadTrackInfoAsync(_chartFolder?.Track);
+        Cover = await ReadCoverAsync(_chartFolder?.Cover);
+        await LoadAsync();
 
         Maidata = blank
             ? MaidataFile.New()
             : MaidataFile.Parse(await chart.ReadMaidataAsync());
 
-        await UpdateResourcesAsync();
-        await LoadAsync();
         return true;
     }
 
@@ -604,13 +613,6 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             return false;
         }
-    }
-
-
-    private async Task UpdateResourcesAsync()
-    {
-        TrackInfo = await ReadTrackInfoAsync(_chartFolder?.Track);
-        Cover = await ReadCoverAsync(_chartFolder?.Cover);
     }
 
 
@@ -640,23 +642,6 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         using var buffer = new MemoryStream();
         await stream.CopyToAsync(buffer);
         return buffer;
-    }
-
-    /// <summary>
-    /// 把当前的 track/bg/pv 推给播放器。播放器侧要的是它自己能打开的路径，
-    /// 因此这里取存储项的 <see cref="IStorageItem.Path"/> 的本地路径；
-    /// 拿不到（Android 的 <c>content://</c>、Browser 沙箱）时传空串，
-    /// 这是协议约定的「该字段无法提供」的表达方式。
-    /// </summary>
-    private async Task PushResourcesToPlayerAsync()
-    {
-        if (!_player.IsConnected) return;
-        if (_chartFolder is not { Track: not null } folder) return;
-
-        _pushedLoaded = await _player.FilesAsync(
-            folder.TrackLocalPath ?? string.Empty,
-            folder.CoverLocalPath ?? string.Empty,
-            folder.VideoLocalPath ?? string.Empty);
     }
 
 
@@ -757,6 +742,10 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     // 自动保存（防抖写入 editor.db 的 AutoSaves 表）
     private readonly AutoSaveManager _autoSave;
 
+    // 外部改动提示（别的程序写了当前 maidata.txt）
+    private readonly MaidataWatcher _maidataWatcher = new();
+    private bool _externalChangeAsking;
+
     // 会话标记（editor.db 的 AppSession 表）：用来判断上次是否正常退出
     private readonly SessionStore _session;
     private readonly long? _interruptedSessionStart;
@@ -842,8 +831,12 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (Maidata is null) return;
 
         var text = MaidataFile.Deparse(Maidata);
-        await _chartFolder.WriteMaidataAsync(text);
-        Maidata.MarkAsSaved();
+        // 自己写的盘不该再弹「文件被改了」。
+        using (_maidataWatcher.Suppress())
+        {
+            await _chartFolder.WriteMaidataAsync(text);
+            Maidata.MarkAsSaved();
+        }
         // 保存后顺手把脏清掉流程交给自动保存这一侧收尾。
         await _autoSave.FlushAndSuspendAsync();
     }
@@ -856,6 +849,70 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
         // OpenChartAsync 内部会重新扫描目录，无需先 Refresh。
         await OpenChartAsync(_chartFolder.Folder);
+    }
+
+    /// <summary>
+    /// 磁盘上这份 maidata.txt 被别的程序改了：问一句要不要重新加载。
+    /// 自己写盘也会让监听器动一下，所以先比内容，一样就当没这回事。
+    /// </summary>
+    private async Task OnMaidataChangedExternallyAsync()
+    {
+        if (_externalChangeAsking) return;
+        if (Maidata is null || _chartFolder is not { } folder) return;
+
+        _externalChangeAsking = true;
+        try
+        {
+            // 读不出来（被删掉、权限被收回）也照提示，用户至少知道文件出了事。
+            if (await TryReadMaidataAsync(folder) is { } onDisk
+                && onDisk == MaidataFile.Deparse(Maidata))
+                return;
+
+            if (await MessageBox.TryConfirmAsync(
+                    LocalizationService.Default[LangKeys.Msg_MaidataChangedExternally],
+                    LocalizationService.Default[LangKeys.Gui_Warning]) != true)
+                return;
+
+            // 问话期间可能已经换过谱面，换了就别把旧目录读进来。
+            if (!ReferenceEquals(_chartFolder, folder)) return;
+            if (!await OpenChartAsync(folder.Folder))
+                await ErrorAsync(LangKeys.Msg_ReloadFailed);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[MainViewModel] maidata changed externally: {ex.Message}");
+        }
+        finally
+        {
+            _externalChangeAsking = false;
+        }
+    }
+
+    private static async Task<string?> TryReadMaidataAsync(ChartFolder folder)
+    {
+        try { return await folder.ReadMaidataAsync(); }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 自己写盘的流程（恢复快照等）用：同时压掉自动保存和外部改动提示。
+    /// 这类流程走完会把内容读回来，中间的写入不该各自弹一套。
+    /// </summary>
+    private SelfWriteSuppression SuppressSelfWrites() =>
+        new(_autoSave.Suppress(), _maidataWatcher.Suppress());
+
+    /// <summary>两个压制令牌的合体，Dispose 时一起放开。</summary>
+    private sealed class SelfWriteSuppression(IDisposable autoSave, IDisposable watcher) : IDisposable
+    {
+        private bool _done;
+
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            watcher.Dispose();
+            autoSave.Dispose();
+        }
     }
 
 
@@ -892,8 +949,8 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_chartFolder is null || source is null) return;
 
         await _chartFolder.ImportAsync(source, ChartMediaKind.Cover);
-        await UpdateResourcesAsync();
-        await PushResourcesToPlayerAsync();
+        Cover = await ReadCoverAsync(_chartFolder?.Cover);
+        await LoadAsync();
     }
 
     [RelayCommand]
@@ -902,8 +959,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_chartFolder is null || source is null) return;
 
         await _chartFolder.ImportAsync(source, ChartMediaKind.Video);
-        await UpdateResourcesAsync();
-        await PushResourcesToPlayerAsync();
+        await LoadAsync();
     }
 
 
@@ -1041,6 +1097,23 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             LocalizationService.Default[LangKeys.Gui_Info],
             icon: MsBox.Avalonia.Enums.Icon.Info);
 
+
+
+    // 手动滑动时调用
+    [RelayCommand]
+    public async Task SeekPlayheadTime(double time)
+    {
+        PlayheadTime = time;
+        MoveCaretToPlayhead(time);
+
+        if (_viewState is ViewStatus.Playing)
+            await PauseAsync(true);
+
+        PlayheadTime = time;
+        _playheadSync.TryWrite(time);
+    }
+
+    #endregion
 
     #region 快捷键
 
@@ -1245,23 +1318,6 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     #endregion
 
 
-    // 手动滑动时调用
-    [RelayCommand]
-    public async Task SeekPlayheadTime(double time)
-    {
-        PlayheadTime = time;
-        MoveCaretToPlayhead(time);
-
-        if (_viewState is ViewStatus.Playing)
-            await PauseAsync(true);
-
-        PlayheadTime = time;
-        _playheadSync.TryWrite(time);
-    }
-
-    #endregion
-
-
 
     #region Commands - 连接
 
@@ -1274,7 +1330,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
         if (!_pushedLoaded)
         {
-            await PushResourcesToPlayerAsync();
+            await LoadAsync();
         }
     }
 
@@ -1284,13 +1340,13 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             // 没有 track 就没有可推的资源；路径拿不到不再是阻断条件，
-            // FilesAsync 会用空串表达「该字段无法提供」。
+            // LoadAsync 会用空串表达「该字段无法提供」。
             if (!_player.IsConnected || Maidata is null || _chartFolder?.Track is null)
                 return;
             if (_viewState is ViewStatus.Playing or ViewStatus.Paused)
                 return;
 
-            await PushResourcesToPlayerAsync();
+            await LoadAsync();
             await EnsurePlayableAsync();
             await ParseAsync();
         }
@@ -1306,10 +1362,16 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private async Task LoadAsync()
     {
-        if (_chartFolder?.Track is null) return;
         if (!await _player.ConnectAsync()) return;
-        await PushResourcesToPlayerAsync();
+        if (_chartFolder is not { Track: not null } folder) return;
+
+        _pushedLoaded = await _player.FilesAsync(
+            folder.TrackLocalPath ?? string.Empty,
+            folder.CoverLocalPath ?? string.Empty,
+            folder.VideoLocalPath ?? string.Empty);
     }
+    //TODO: OpenChart Loading doesnt work
+
     private async Task ParseAsync()
     {
         if (Maidata is null) return;
@@ -1581,6 +1643,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         // 关窗前最后抢救一次未落盘的改动。
         await _autoSave.FlushAndSuspendAsync();
         _autoSave.Dispose();
+        _maidataWatcher.Dispose();
 
         // 走到这里才算正常退出：清掉会话标记，下次启动不再提示。
         _session.End();

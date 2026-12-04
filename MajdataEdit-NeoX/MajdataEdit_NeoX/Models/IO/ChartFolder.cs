@@ -8,17 +8,17 @@ using System.Threading.Tasks;
 
 namespace MajdataEdit_NeoX.Models.IO;
 
-/// <summary>谱面目录里的媒体文件种类，决定文件名前缀与归档规则。</summary>
+/// <summary>谱面目录里的媒体文件种类，决定认哪些前缀、归档成什么名字。</summary>
 public enum ChartMediaKind
 {
-    /// <summary>背景图，<c>bg.*</c>；归档为 <c>bg-old.*</c>，并且不把 <c>bg.mp4</c> 当封面。</summary>
+    /// <summary>背景图：<c>bg.&lt;图片后缀&gt;</c>，归档为 <c>bg-old.&lt;后缀&gt;</c>。</summary>
     Cover,
-    /// <summary>背景视频，<c>pv.*</c>；归档为 <c>pv-old.*</c>。</summary>
+    /// <summary>背景视频：<c>bg.</c> / <c>pv.</c> / <c>mv.&lt;视频后缀&gt;</c>，归档为 <c>&lt;前缀&gt;-old.&lt;后缀&gt;</c>。</summary>
     Video,
 }
 
 /// <summary>
-/// 一个谱面目录（<c>maidata.txt</c> + <c>track</c> + <c>bg</c>/<c>pv</c>）的 Storage 句柄视图。
+/// 一个谱面目录（<c>maidata.txt</c> + <c>track</c> + <c>bg</c>/<c>pv</c>/<c>mv</c>）的 Storage 句柄视图。
 ///
 /// 谱面的读写全程只经过 <see cref="IStorageFolder"/> / <see cref="IStorageFile"/>，不依赖本地路径：
 /// Android 的 <c>content://</c> 与 Browser 的沙箱目录都拿不到本地路径，按路径拼 System.IO 会直接失败。
@@ -28,8 +28,14 @@ public enum ChartMediaKind
 public sealed class ChartFolder
 {
     public const string MaidataName = "maidata.txt";
-
     private static readonly string[] TrackNames = ["track.mp3", "track.ogg"];
+
+    // 前缀按整个文件名主干比较（不含扩展名），所以 bg-old.png、bg2.png 都不会命中。
+    // bg 两边都占，靠扩展名决定归封面还是视频：bg.png 是封面，bg.mp4 是视频。
+    private static readonly string[] CoverPrefixes = ["bg"];
+    private static readonly string[] VideoPrefixes = ["bg", "pv", "mv"];
+    private static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"];
+    private static readonly string[] VideoExtensions = [".mp4", ".avi", ".mkv", ".mov", ".webm"];
 
     private ChartFolder(IStorageFolder folder, string sessionKey)
     {
@@ -52,6 +58,7 @@ public sealed class ChartFolder
 
     /// <summary>谱面目录的本地路径；平台上是非文件 URI（Android 的 <c>content://</c>、Browser 沙箱）时为 <c>null</c>。</summary>
     public string? FolderLocalPath => LocalPathOf(Folder);
+    public string? MaidataLocalPath => LocalPathOf(Maidata);
     public string? TrackLocalPath => LocalPathOf(Track);
     public string? CoverLocalPath => LocalPathOf(Cover);
     public string? VideoLocalPath => LocalPathOf(Video);
@@ -113,13 +120,13 @@ public sealed class ChartFolder
     }
 
     /// <summary>
-    /// 把 <paramref name="source"/> 导入为 <c>bg.&lt;ext&gt;</c> / <c>pv.&lt;ext&gt;</c>，
-    /// 目录里同前缀的旧文件先归档成 <c>bg-old.&lt;ext&gt;</c> / <c>pv-old.&lt;ext&gt;</c>。
+    /// 把 <paramref name="source"/> 导入为规范的 <c>bg.&lt;ext&gt;</c> / <c>pv.&lt;ext&gt;</c>，
+    /// 目录里同类的旧文件先归档成 <c>&lt;原名主干&gt;-old.&lt;ext&gt;</c>。
     /// </summary>
     public async Task<IStorageFile> ImportAsync(IStorageFile source, ChartMediaKind kind)
     {
-        var prefix = PrefixOf(kind);
-        var extension = GetExtension(source.Name);
+        var prefix = PrimaryPrefixOf(kind);
+        var extension = Path.GetExtension(source.Name);
         if (string.IsNullOrEmpty(extension))
             throw new ArgumentException("Source file has no extension.", nameof(source));
 
@@ -131,14 +138,14 @@ public sealed class ChartFolder
         {
             await CopyAsync(source, temp);
 
-            // 归档旧文件。归档到同名 <prefix>-old.<ext> 时会覆盖更早的归档，与旧行为一致。
-            foreach (var item in await GetItemsAsync(Folder))
+            // 归档旧文件；-old 不命中 IsMedia，等于存起来。同名归档会被覆盖，与旧行为一致。
+            foreach (var existing in await GetFilesAsync(Folder))
             {
-                if (item is not IStorageFile existing) continue;
-                if (!MatchesMedia(existing.Name, prefix, kind)) continue;
+                if (!IsMedia(existing.Name, kind)) continue;
 
-                var archive = await Folder.CreateFileAsync($"{prefix}-old{GetExtension(existing.Name)}")
-                    ?? throw new IOException("Cannot create archive file.");
+                var archiveName = $"{Path.GetFileNameWithoutExtension(existing.Name)}-old{Path.GetExtension(existing.Name)}";
+                var archive = await Folder.CreateFileAsync(archiveName)
+                    ?? throw new IOException($"Cannot create {archiveName}.");
                 await CopyAsync(existing, archive);
                 await existing.DeleteAsync();
             }
@@ -160,36 +167,35 @@ public sealed class ChartFolder
     {
         Track = null;
         foreach (var name in TrackNames)
-        {
-            Track = await GetFileAsync(Folder, name);
-            if (Track is not null) break;
-        }
+            if ((Track = await GetFileAsync(Folder, name)) is not null) break;
 
-        var files = (await GetItemsAsync(Folder)).OfType<IStorageFile>().ToArray();
-        Cover = files.FirstOrDefault(file => MatchesMedia(file.Name, PrefixOf(ChartMediaKind.Cover), ChartMediaKind.Cover));
-        Video = files.FirstOrDefault(file => MatchesMedia(file.Name, PrefixOf(ChartMediaKind.Video), ChartMediaKind.Video))
-            ?? await GetFileAsync(Folder, "bg.mp4");
+        // 两类共用一次遍历：同名主干靠扩展名分开，所以 bg.png 归封面、bg.mp4 归视频，
+        // 同类的多个候选（bg.png + bg.jpg）取枚举到的第一个。
+        Cover = null;
+        Video = null;
+        foreach (var file in await GetFilesAsync(Folder))
+        {
+            if (Cover is null && IsMedia(file.Name, ChartMediaKind.Cover)) Cover = file;
+            else if (Video is null && IsMedia(file.Name, ChartMediaKind.Video)) Video = file;
+            if (Cover is not null && Video is not null) break;
+        }
     }
 
-    private static string PrefixOf(ChartMediaKind kind) =>
+    /// <summary>导入时用的规范前缀：封面一律 <c>bg</c>，视频一律 <c>pv</c>（<c>mv</c> 之类不保留）。</summary>
+    private static string PrimaryPrefixOf(ChartMediaKind kind) =>
         kind == ChartMediaKind.Cover ? "bg" : "pv";
 
-    private static string GetExtension(string name)
+    /// <summary>文件名主干是该类认的前缀（整段相等）、扩展名也在该类认的集合里才算数。</summary>
+    private static bool IsMedia(string name, ChartMediaKind kind)
     {
-        var dot = name.LastIndexOf('.');
-        return dot < 0 ? string.Empty : name[dot..];
-    }
+        var extension = Path.GetExtension(name);
+        if (extension.Length == 0) return false;
 
-    /// <summary>
-    /// <c>bg.*</c> / <c>pv.*</c> 的匹配规则：排除已归档的 <c>-old</c> 前缀，
-    /// 封面还要排除视频文件（<c>bg.mp4</c> 是背景视频而不是封面）。
-    /// </summary>
-    private static bool MatchesMedia(string name, string prefix, ChartMediaKind kind)
-    {
-        if (!name.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase)) return false;
-        if (name.StartsWith(prefix + "-old.", StringComparison.OrdinalIgnoreCase)) return false;
-        return kind != ChartMediaKind.Cover ||
-               !name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+        var prefixes = kind == ChartMediaKind.Cover ? CoverPrefixes : VideoPrefixes;
+        var extensions = kind == ChartMediaKind.Cover ? ImageExtensions : VideoExtensions;
+
+        return prefixes.Contains(Path.GetFileNameWithoutExtension(name), StringComparer.OrdinalIgnoreCase)
+               && extensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
     }
 
     private static async Task<string> GetSessionKeyAsync(IStorageItem item)
@@ -223,19 +229,20 @@ public sealed class ChartFolder
         }
     }
 
-    private static async Task<IReadOnlyList<IStorageItem>> GetItemsAsync(IStorageFolder folder)
+    /// <summary>列出目录里的文件；目录不可枚举（权限被收回等）时当作空目录。</summary>
+    private static async Task<IStorageFile[]> GetFilesAsync(IStorageFolder folder)
     {
-        var items = new List<IStorageItem>();
+        var files = new List<IStorageFile>();
         try
         {
             await foreach (var item in folder.GetItemsAsync())
-                items.Add(item);
+                if (item is IStorageFile file) files.Add(file);
         }
         catch
         {
-            // 目录不可枚举（权限被收回等）时按"空目录"处理，调用方各自降级
+            // 降级成空目录，调用方各自当作没有媒体
         }
-        return items;
+        return [.. files];
     }
 
     private static async Task CopyAsync(IStorageFile source, IStorageFile destination)
