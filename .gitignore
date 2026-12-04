@@ -362,3 +362,9 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 /.omo
+
+
+# 打包工作目录与产物（Release/pack.ps1）：目录已被上面的 [Rr]elease/ 忽略，这里重新放行目录再只留脚本
+!Release/
+Release/*
+!Release/pack.ps1
