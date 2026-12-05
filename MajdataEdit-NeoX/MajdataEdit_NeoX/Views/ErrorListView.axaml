@@ -79,8 +79,17 @@
                                  Header="{ll:Localize Gui_Line}" Binding="{Binding Line, DataType={x:Type majdiag:SimaiDiagnostic}}" />
                 <TableViewColumn Width="50"
                                  Header="{ll:Localize Gui_Column}" Binding="{Binding Column, DataType={x:Type majdiag:SimaiDiagnostic}}" />
-                <TableViewColumn
-                    Header="{ll:Localize Gui_Description}" Binding="{Binding Message, DataType={x:Type majdiag:SimaiDiagnostic}}" />
+
+                <TableViewColumn Header="{ll:Localize Gui_Description}" Binding="{Binding Message, DataType={x:Type majdiag:SimaiDiagnostic}}" >
+                    <TableViewColumn.CellTemplate>
+                        <DataTemplate x:DataType="majdiag:SimaiDiagnostic">
+                            <TextBlock
+                                Text="{Binding Message}"
+                                VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding Message}"/>
+                        </DataTemplate>
+                    </TableViewColumn.CellTemplate>
+                </TableViewColumn>
             </TableView.Columns>
         </TableView>
         <TextBlock Grid.Row="1"
