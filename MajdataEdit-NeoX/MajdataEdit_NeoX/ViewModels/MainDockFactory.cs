@@ -285,7 +285,7 @@ public class MainDockFactory : Factory
     {
         VisualizerTool => (800, 100),
         InspectorTool => (200, 600),
-        ShortcutTool => (250, 500),
+        ShortcutTool => (270, 500),
         AboutTool => (250, 400),
         RecoverTool => (600, 500),
         BpmTapTool => (200, 220),
