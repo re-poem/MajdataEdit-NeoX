@@ -69,13 +69,23 @@ public partial class FumenEditorView : UserControl, IEditorService
         else if (change.Property == FumenProperty)
         {
             if (_pushing) return;
+
+            var text = Fumen ?? string.Empty;
+            // 重挂视觉树/布局变还会让绑定重放同一个值，内容没变就别重建：
+            // 重建会连带废掉撤销栈、选区、滚动和 caret。
+            if (_doc is not null && ReferenceEquals(Editor.Document, _doc) && _doc.Text == text)
+                return;
+
             // 外部换了谱面：整个文档重建，别让编辑器原地改文本
+            var caret = Editor.TextArea.Caret.Offset;
             _doc?.TextChanged -= OnDocChanged;
-            _doc = new TextDocument(Fumen ?? string.Empty);
+            _doc = new TextDocument(text);
             Editor.Document = _doc;
             _doc.TextChanged += OnDocChanged;
             // 文档换了，marker 服务也得跟着换（旧服务绑定在旧文档上）
             AttachMarkerManager(_doc);
+            // 换文档会把 caret 打到 0，并连带把 0 写回 CaretOffset，挪回原处
+            Editor.TextArea.Caret.Offset = Math.Clamp(caret, 0, _doc.TextLength);
         }
     }
 

@@ -149,18 +149,22 @@ public class MainDockFactory : Factory
         if (Application.Current is not { } app) return;
         _toolDataTemplatesRegistered = true;
         if (app.DataTemplates.Any(t => t is FuncDataTemplate<InspectorTool>)) return;
+
+        // supportsRecycling 必须开：布局变换时 Dock 只是把同一个 dockable 换个宿主，
+        // 默认(关)会整个 View 重 new 一遍，撤销栈/选区/caret/滚动和旧实例的绑定全都作废。
+        // 开了之后 Build(data, existing) 直接返回旧控件，这里的 lambda 只在首次创建时跑。
         // binding to mainvm
-        app.DataTemplates.Add(new FuncDataTemplate<InspectorTool>((tool, _) => CreateInspectorView(tool)));
-        app.DataTemplates.Add(new FuncDataTemplate<VisualizerTool>((tool, _) => CreateVisualizerView(tool)));
-        app.DataTemplates.Add(new FuncDataTemplate<EditorTool>((tool, _) => CreateEditorView(tool)));
-        app.DataTemplates.Add(new FuncDataTemplate<ChartInfoTool>((tool, _) => CreateChartInfoView(tool)));
-        app.DataTemplates.Add(new FuncDataTemplate<SettingsTool>((tool, _) => CreateSettingsView(tool)));
-        app.DataTemplates.Add(new FuncDataTemplate<RecoverTool>((tool, _) => CreateRecoverView(tool)));
+        app.DataTemplates.Add(new FuncDataTemplate<InspectorTool>((tool, _) => CreateInspectorView(tool), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<VisualizerTool>((tool, _) => CreateVisualizerView(tool), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<EditorTool>((tool, _) => CreateEditorView(tool), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<ChartInfoTool>((tool, _) => CreateChartInfoView(tool), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<SettingsTool>((tool, _) => CreateSettingsView(tool), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<RecoverTool>((tool, _) => CreateRecoverView(tool), supportsRecycling: true));
         // not binding to mainvm
-        app.DataTemplates.Add(new FuncDataTemplate<ShortcutTool>((tool, _) => new ShortcutView()));
-        app.DataTemplates.Add(new FuncDataTemplate<AboutTool>((tool, _) => new AboutView()));
-        app.DataTemplates.Add(new FuncDataTemplate<BpmTapTool>((tool, _) => new BpmTapView()));
-        app.DataTemplates.Add(new FuncDataTemplate<ErrorListTool>((tool, _) => CreateErrorListView(tool)));
+        app.DataTemplates.Add(new FuncDataTemplate<ShortcutTool>((tool, _) => new ShortcutView(), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<AboutTool>((tool, _) => new AboutView(), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<BpmTapTool>((tool, _) => new BpmTapView(), supportsRecycling: true));
+        app.DataTemplates.Add(new FuncDataTemplate<ErrorListTool>((tool, _) => CreateErrorListView(tool), supportsRecycling: true));
     }
 
     /// <summary>
