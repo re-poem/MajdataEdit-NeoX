@@ -26,6 +26,14 @@ public sealed partial class MaidataFile : ObservableObject, IDisposable
         Designers = new(7, _ => { OnPropertyChanged(nameof(Designers)); MarkDirty(); });
         Fumens = new(7, OnFumenChanged);
 
+        // 元素永不为 null，SimaiRequest 的字符串字段不可为 null
+        for (var i = 0; i < Fumens.Length; i++)
+        {
+            Levels[i] = string.Empty;
+            Designers[i] = string.Empty;
+            Fumens[i] = string.Empty;
+        }
+
         Commands.CollectionChanged += OnCommandsChanged;
     }
     void OnFumenChanged(int i)
