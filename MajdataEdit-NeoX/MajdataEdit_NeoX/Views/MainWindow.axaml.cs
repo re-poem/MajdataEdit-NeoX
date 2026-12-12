@@ -251,6 +251,8 @@ public partial class MainWindow : Window
             if (DataContext is not null)
                 await AskCloseViewsAsync();
 
+            await Task.Delay(20);
+
             if (DataContext is IAsyncDisposable disposable)
                 await disposable.DisposeAsync();
         }
