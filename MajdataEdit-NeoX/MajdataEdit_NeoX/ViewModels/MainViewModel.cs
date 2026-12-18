@@ -79,13 +79,16 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _interruptedSessionStart = Avalonia.Controls.Design.IsDesignMode ? null : _session.Begin();
 
         _pluginsMng = new();
-        _pluginsMng.OnPluginsChanged += () =>
+        _pluginsMng.OnPluginsChanged += () => Dispatcher.UIThread.Post(() =>
         {
             OnPropertyChanged(nameof(Plugins));
             RebuildPluginShortcuts();
-        };
+        });
 
         RegisterShortcuts();
+
+        // 插件顶层 chunk 在后台线程编译执行，别让坏插件卡住启动
+        if (!Avalonia.Controls.Design.IsDesignMode) _ = ReloadPluginsAsync();
 
         _timelineTimer.Tick += (_, _) =>
         {
@@ -1056,14 +1059,36 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
 
     [RelayCommand]
-    public void ExecutePluginAction(PluginAction? action)
+    public async Task ExecutePluginActionAsync(PluginAction? action)
     {
         var input = Editor?.GetSelectedText();
-        if (input == null) return;
-        var result = action?.Transform.Invoke(input);
-        if (result == null) return;
-        Editor?.SetSelectedText(result);
+        if (input == null || action == null) return;
+
+        try
+        {
+            var result = await action.Transform.Invoke(input);
+            if (result == null) return;
+            Editor?.SetSelectedText(result);
+        }
+        catch (TimeoutException)
+        {
+            await ShowPluginFailedAsync(
+                string.Format(LocalizationService.Default[LangKeys.Msg_PluginTimeout], action.PluginName, action.Name));
+        }
+        catch (Exception ex)
+        {
+            // 插件的编译/运行错误都在这里收住，别让它冒到全局异常处理器
+            await ShowPluginFailedAsync(
+                string.Format(LocalizationService.Default[LangKeys.Msg_PluginFailed], action.PluginName, action.Name, ex.Message));
+        }
     }
+
+    private static Task ShowPluginFailedAsync(string content) =>
+        MessageBox.ShowAsync(content, LocalizationService.Default[LangKeys.Gui_PluginFailed]);
+
+    /// <summary>重新扫目录加载全部插件；改完 .lua 不用重启程序。</summary>
+    [RelayCommand]
+    public async Task ReloadPluginsAsync() => await _pluginsMng.ReregisterAsync();
 
     [RelayCommand]
     public void IncreaseFontSize() => StepFontSize(+1);

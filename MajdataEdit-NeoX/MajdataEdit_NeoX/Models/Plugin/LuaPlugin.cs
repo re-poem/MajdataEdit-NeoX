@@ -2,14 +2,23 @@ using NLua;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace MajdataEdit_NeoX.Models.Plugin;
 
-/// <summary>Loads ordered 1-based action entries from a Lua file.</summary>
+/// <summary>从一个 Lua 文件加载的有序动作表；Process 都在后台线程跑。</summary>
 public sealed class LuaPlugin : IDisposable
 {
-    private readonly Lua _lua;
-    private readonly List<PluginAction> _actions = new();
+    /// <summary>ShortcutDefinitions 认识的图标键，其余一律当作没有图标（也不会注册快捷键）。</summary>
+    private static readonly HashSet<string> KnownIcons =
+        new(StringComparer.Ordinal) { "mirror_h", "mirror_v", "mirror_180", "rotate_r", "rotate_l" };
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly List<PluginAction> _actions = [];
+    private readonly LuaFunction[] _processes;
+    private readonly LuaSandbox _sandbox;
+    private bool _disposed;
 
     public string Name { get; }
     public IReadOnlyList<PluginAction> Actions => _actions;
@@ -17,42 +26,69 @@ public sealed class LuaPlugin : IDisposable
     public LuaPlugin(string file)
     {
         Name = Path.GetFileNameWithoutExtension(file);
-        _lua = new Lua();
+        if (new FileInfo(file).Length > LuaSandbox.MaxSourceBytes)
+            throw new InvalidDataException($"插件源码超过 {LuaSandbox.MaxSourceBytes} 字节：{Name}");
+
+        _sandbox = new LuaSandbox();
         try
         {
-            var values = _lua.DoFile(file);
-            if (values.Length == 0 || values[0] is not LuaTable result)
-                throw new InvalidDataException($"Plugin {Name} must return an array of actions.");
+            var result = _sandbox.ExecutePluginSource(File.ReadAllText(file), "@" + file);
+            var length = _sandbox.Length(result);
+            if (length < 1)
+                throw new InvalidDataException($"插件 {Name} 的动作数组是空的");
+            if (length > LuaSandbox.MaxActions)
+                throw new InvalidDataException($"插件 {Name} 的动作数超过 {LuaSandbox.MaxActions}");
 
-            _lua["__plugin_table__"] = result;
-            try
+            var processes = new List<LuaFunction>();
+            for (var i = 1; i <= length; i++)
             {
-                var length = Convert.ToInt32(_lua.DoString("return #__plugin_table__")[0]);
-                for (var i = 1; i <= length; i++)
-                {
-                    if (result[i] is not LuaTable entry || entry["Process"] is not LuaFunction process)
-                        continue;
+                if (result[i] is not LuaTable entry || entry["Process"] is not LuaFunction process)
+                    continue;
 
-                    var name = entry["Name"]?.ToString() ?? process.ToString() ?? $"action_{i}";
-                    var nameKey = entry["NameKey"]?.ToString();
-                    var iconKey = entry["Icon"]?.ToString();
-                    _actions.Add(new PluginAction(name,
-                        input => process.Call(input)[0] as string
-                            ?? throw new InvalidDataException($"Plugin action {name} must return a string."),
-                        nameKey, iconKey));
-                }
+                var name = entry["Name"] is string customName && customName.Length > 0
+                    ? customName
+                    : $"action_{i}";
+                var nameKey = entry["NameKey"] is string key && key.Length > 0 ? key : null;
+                var icon = entry["Icon"] is string iconKey && KnownIcons.Contains(iconKey) ? iconKey : null;
+
+                var index = processes.Count;
+                processes.Add(process);
+                _actions.Add(new PluginAction(Name, name, input => RunAsync(index, input), nameKey, icon));
             }
-            finally
-            {
-                _lua["__plugin_table__"] = null;
-            }
+
+            _processes = processes.ToArray();
         }
         catch
         {
-            _lua.Dispose();
+            _sandbox.Dispose();
             throw;
         }
     }
 
-    public void Dispose() => _lua.Dispose();
+    private async Task<string> RunAsync(int index, string input)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                ObjectDisposedException.ThrowIf(_disposed, Name);
+                return _sandbox.RunAction(_processes[index], input);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        // 正在跑的动作最多被时间预算打断（2 秒），等它收尾再拆 Lua 状态
+        _gate.Wait();
+        _sandbox.Dispose();
+        _gate.Release();
+    }
 }

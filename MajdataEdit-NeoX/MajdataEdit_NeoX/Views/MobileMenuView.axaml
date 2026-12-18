@@ -57,6 +57,7 @@
                             <StackPanel>
                                 <Button Classes="drawerItem" Content="{ll:Localize Gui_ChartInfo}" Command="{Binding OpenChartInfoCommand}" Click="CloseDrawer"/>
                                 <StackPanel x:Name="PluginItems"/>
+                                <Button Classes="drawerItem" Content="{ll:Localize Gui_ReloadPlugins}" Command="{Binding ReloadPluginsCommand}" Click="CloseDrawer"/>
                             </StackPanel>
                         </Expander>
                         <Expander Classes="drawerGroup" Header="{ll:Localize Gui_Setting}">

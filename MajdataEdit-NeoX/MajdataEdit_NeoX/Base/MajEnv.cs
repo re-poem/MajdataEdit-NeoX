@@ -121,6 +121,7 @@ public static partial class MajEnv
         CopyDefaultFile("xxlb.png", DefaultBackgroundImageFile);
         CopyDefaultFile("Plugins/Mirror.lua", Path.Combine(LuaPluginsPath, "Mirror.lua"));
         CopyDefaultFile("Plugins/Subdivide.lua", Path.Combine(LuaPluginsPath, "Subdivide.lua"));
+        CopyDefaultFile("Plugins/-template.lua", Path.Combine(LuaPluginsPath, "-template.lua"));
     }
 
     private static void CopyDefaultFile(string packageName, string destination)
