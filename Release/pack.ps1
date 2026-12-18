@@ -21,8 +21,7 @@ param(
 	[switch]$Upload,
 	# 加上 -Stable 发正式 Release（tag 为 v<版本>）；不加发 pre-release（tag 带日期与短哈希，先删掉上一个）
 	[switch]$Stable,
-	# 与 UpdaterManager.ReleasesRepoUrl 保持一致，写岔了客户端就查不到更新
-	[string]$Repo = 're-poem/MajdataEdit-NeoX',
+	[string]$Repo = 're-poem/MajdataViewX',
 
 	# 暂存目录与输出目录，同样相对 .release，一般不用动
 	[string]$StageDir = 'pkg',
