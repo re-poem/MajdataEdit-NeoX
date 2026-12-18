@@ -6,18 +6,18 @@
   <ItemGroup>
     <!-- Avalonia packages -->
     <!-- Important: keep version in sync! -->
-    <PackageVersion Include="Avalonia" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.1-repoem.1" />
-    <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.iOS" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Browser" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Android" Version="12.2.1" />
+    <PackageVersion Include="Avalonia" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.iOS" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Browser" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Android" Version="12.2.2" />
     <PackageVersion Include="AvaloniaEdit.TextMate" Version="12.0.0" />
     <PackageVersion Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
-    <PackageVersion Include="Cimai" Version="1.2.0" />
+    <PackageVersion Include="Cimai" Version="1.2.1" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Dock.Avalonia" Version="12.1.0.12" />
     <PackageVersion Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
@@ -36,8 +36,8 @@
     <PackageVersion Include="Svg.Controls.Skia.Avalonia" Version="12.2.0.1" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="WebSocketSharp-netstandard" Version="1.0.1" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageVersion Include="NuGet.Versioning" Version="8.0.1" />
     <PackageVersion Include="NLua" Version="1.7.9" />
