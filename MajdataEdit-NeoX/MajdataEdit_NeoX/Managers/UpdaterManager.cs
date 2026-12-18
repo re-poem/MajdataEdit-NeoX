@@ -21,7 +21,7 @@ internal sealed class UpdaterManager
     public const string PackId = "MajdataEdit-NeoX";
 
     /// <summary>发布面。之所以写死而不是配置项：跟 packId 一样属于构建期约定，用户改不动也不用改。</summary>
-    private const string ReleasesRepoUrl = "https://github.com/re-poem/MajdataEdit-NeoX";
+    private const string ReleasesRepoUrl = "https://github.com/re-poem/MajdataViewX";
 
     private UpdateManager? _manager;
     private bool _managerCreated;
