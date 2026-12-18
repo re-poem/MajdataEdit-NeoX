@@ -125,9 +125,12 @@ public partial class App : Application
 
     public static void LaunchViewIfNotRunning()
     {
+        // macOS 的 View 是 .app bundle，可执行文件在 Contents/MacOS 里，不能直接拼同层路径
         var path = OperatingSystem.IsWindows()
             ? MajEnv.GetBasePath("MajdataViewX.exe")
-            : MajEnv.GetBasePath("MajdataViewX");
+            : OperatingSystem.IsMacOS()
+                ? MajEnv.GetBasePath(Path.Combine("MajdataViewX.app", "Contents", "MacOS", "MajdataViewX"))
+                : MajEnv.GetBasePath("MajdataViewX");
         if (!File.Exists(path))
         {
             Debug.WriteLine($"[ViewLauncherService] {path} not found");

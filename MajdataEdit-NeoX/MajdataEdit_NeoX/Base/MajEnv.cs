@@ -103,7 +103,7 @@ public static partial class MajEnv
 
             // 与 LaunchViewIfNotRunning 一致：桌面端 MajdataViewX 与编辑器同目录部署
             return OperatingSystem.IsMacOS()
-                ? GetBasePath(Path.Combine("MajdataViewX.app", "Contents", "Plugins", "x86_64"))
+                ? GetBasePath(Path.Combine("MajdataViewX.app", "Contents", "Plugins", "arm64"))
                 : GetBasePath(Path.Combine("MajdataViewX_Data", "Plugins", "x86_64"));
         }
     }

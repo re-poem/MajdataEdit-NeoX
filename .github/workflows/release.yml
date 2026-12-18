@@ -3,6 +3,11 @@ name: Release
 # 手动触发。版本一律从 csproj 的 <Version> 取，不开放输入，避免 tag 与程序版本对不上。
 # 不勾 publish：发 pre-release，tag 为 v<版本>-<yyyymmdd>-<短哈希>，并清掉旧的 pre-release。
 # 勾 publish：发正式 Release，tag 就是 v<版本>。
+#
+# 三个桌面平台（win-x64 / linux-x64 / osx-arm64）同构：
+#   view   = MajdataViewX（Unity 工程）用 game-ci 的 coreclr 镜像在 ubuntu runner 的容器里构建
+#   editor = 本仓库，dotnet publish 三个 RID 都能在 ubuntu 上交叉发布
+#   拼包后再用 Velopack 各打自己的便携包，最后合并进同一个 Release
 on:
   workflow_dispatch:
     inputs:
@@ -23,28 +28,65 @@ env:
   VPK_VERSION: 1.2.161
   PACK_ID: MajdataEdit-NeoX
   VIEW_REPO: re-poem/MajdataViewX
-  CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX/MajdataEdit_NeoX.csproj
-  PUBLISH_DIR: publish
+  # 版本号在主项目 csproj；可执行文件的发布配置（FolderProfile.pubxml）挂在 Desktop 项目下
+  VERSION_CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX/MajdataEdit_NeoX.csproj
+  DESKTOP_CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX.Desktop/MajdataEdit_NeoX.Desktop.csproj
+  # linux / mac 包用仓库里的图标现做（win 用 exe 自带的图标）
+  ICON_ICO: MajdataEdit-NeoX/MajdataEdit_NeoX/Assets/favicon.ico
 
 permissions:
   contents: write
 
 jobs:
-  # Unity 侧（MajdataViewX）的 Windows 独立构建。授权沿用该仓库 nightly 的账号密码方式。
-  build-view:
-    runs-on: windows-latest
-    timeout-minutes: 120
-    env:
-      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+  # 版本号只认主项目 csproj 的 <Version>，其余 job 都用它的输出，不接受手输。
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Configure Pagefile
-        uses: al-cheb/configure-pagefile-action@v1.5
+      - uses: actions/checkout@v4
+
+      - name: Read version from csproj
+        id: version
+        run: |
+          v=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$VERSION_CSPROJ" | head -1)
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Version '$v' is not a 3-part SemVer (required by Velopack)"
+            exit 1
+          fi
+          echo "Version: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  # Unity 侧（MajdataViewX）的三平台构建。镜像固定用 game-ci 的 coreclr 变体：
+  # MajdataViewX 的 scriptingBackend 是 CoreCLR，默认的 mono 镜像编不了。
+  # 版本从 ProjectVersion.txt 读，没有同版本 coreclr 镜像时 docker pull 会直接报错。
+  build-view:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            unityTarget: StandaloneWindows64
+            imageVariant: windows-coreclr
+          - platform: linux
+            unityTarget: StandaloneLinux64
+            imageVariant: linux-coreclr
+          - platform: osx
+            unityTarget: StandaloneOSX
+            imageVariant: mac-coreclr
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      # coreclr 镜像几个 GB，先把 runner 上用不到的工具链清掉腾空间
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
         with:
-          minimum-size: 2GB
-          maximum-size: 8GB
-          disk-root: "C:"
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          swap-storage: false
 
       - name: Checkout MajdataViewX
         uses: actions/checkout@v4
@@ -52,70 +94,99 @@ jobs:
           repository: ${{ env.VIEW_REPO }}
           path: view
           submodules: recursive
+          lfs: true
 
       - name: Read Unity version
         id: unity
-        shell: pwsh
         working-directory: view
         run: |
-          $line = Select-String -Path ProjectSettings/ProjectVersion.txt -Pattern '^m_EditorVersion:\s*(.+)$' | Select-Object -First 1
-          if (-not $line) { throw 'Unity version not found in ProjectSettings/ProjectVersion.txt' }
-          $version = $line.Matches[0].Groups[1].Value.Trim()
-          Write-Host "Unity version: $version"
-          "version=$version" >> $env:GITHUB_OUTPUT
+          version=$(sed -n 's/^m_EditorVersion:[[:space:]]*//p' ProjectSettings/ProjectVersion.txt | tr -d '\r' | head -1)
+          if [ -z "$version" ]; then
+            echo "::error::Unity version not found in ProjectSettings/ProjectVersion.txt"
+            exit 1
+          fi
+          echo "Unity version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
           path: view/Library
-          key: Library-StandaloneWindows64-${{ hashFiles('view/ProjectSettings/ProjectSettings.asset', 'view/Packages/manifest.json') }}
+          key: Library-${{ matrix.unityTarget }}-${{ hashFiles('view/ProjectSettings/ProjectSettings.asset', 'view/Packages/manifest.json') }}
           restore-keys: |
-            Library-StandaloneWindows64-
+            Library-${{ matrix.unityTarget }}-
 
       # game-ci 不接受非 SemVer 的 bundleVersion（View 用 v6），所以不让它改版本号
       - name: Build Unity project
         uses: game-ci/unity-builder@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         with:
           unityVersion: ${{ steps.unity.outputs.version }}
-          targetPlatform: StandaloneWindows64
+          customImage: unityci/editor:ubuntu-${{ steps.unity.outputs.version }}-${{ matrix.imageVariant }}-4
+          targetPlatform: ${{ matrix.unityTarget }}
           projectPath: view
           buildName: MajdataViewX
           buildsPath: build
           versioning: None
 
-      # buildsPath 落在哪一层文档没写死，直接搜出来，别猜
+      # buildsPath 落在哪一层文档没写死，直接搜出来，别猜。
+      # 顺手把产物名整理成编辑器期望的样子（Linux 的 Unity 产物默认叫 MajdataViewX.x86_64）。
       - name: Locate build output
         id: locate
-        shell: pwsh
+        shell: bash
         run: |
-          $exe = Get-ChildItem -Path . -Recurse -Filter 'MajdataViewX.exe' -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '[\\/]Library[\\/]' } | Select-Object -First 1
-          if (-not $exe) { throw 'Unity build produced no MajdataViewX.exe' }
-          Write-Host "Build output: $($exe.Directory.FullName)"
-          "dir=$($exe.Directory.FullName)" >> $env:GITHUB_OUTPUT
-
-      # 用户已关 D3D12，但构建仍会留下一个 D3D12 目录
-      - name: Remove leftover D3D12 folder
-        shell: pwsh
-        run: |
-          Get-ChildItem -Path '${{ steps.locate.outputs.dir }}' -Recurse -Directory -Filter 'D3D12' -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host "Removing $($_.FullName)"
-            Remove-Item $_.FullName -Recurse -Force
-          }
+          set -euo pipefail
+          case '${{ matrix.platform }}' in
+            win)
+              exe=$(find . -path '*/Library' -prune -o -type f -name 'MajdataViewX.exe' -print -quit)
+              if [ -z "$exe" ]; then echo "::error::Unity build produced no MajdataViewX.exe"; exit 1; fi
+              dir=$(dirname "$exe")
+              # 用户已关 D3D12，但构建仍会留下一个 D3D12 目录
+              find "$dir" -type d -name D3D12 -prune -exec rm -rf {} +
+              ;;
+            linux)
+              exe=$(find . -path '*/Library' -prune -o -type f \( -name 'MajdataViewX' -o -name 'MajdataViewX.x86_64' \) -print -quit)
+              if [ -z "$exe" ]; then echo "::error::Unity build produced no MajdataViewX executable"; exit 1; fi
+              dir=$(dirname "$exe")
+              if [ "$(basename "$exe")" = 'MajdataViewX.x86_64' ]; then mv "$exe" "$dir/MajdataViewX"; fi
+              chmod +x "$dir/MajdataViewX"
+              ;;
+            osx)
+              app=$(find . -path '*/Library' -prune -o -type d -name 'MajdataViewX.app' -print -quit)
+              if [ -z "$app" ]; then echo "::error::Unity build produced no MajdataViewX.app"; exit 1; fi
+              # 上传 app 的父目录，下载回 pkg 根下直接就是 MajdataViewX.app
+              dir=$(dirname "$app")
+              ;;
+          esac
+          echo "Build output: $dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
       - name: Upload view build
         uses: actions/upload-artifact@v4
         with:
-          name: view-build
+          name: view-${{ matrix.platform }}
           path: ${{ steps.locate.outputs.dir }}
           if-no-files-found: error
           retention-days: 7
 
-  # 编辑器本体。发布形态交给仓库里的 FolderProfile.pubxml，CI 只给配置和输出目录。
+  # 编辑器本体。发布形态交给仓库里的 FolderProfile.pubxml（self-contained + single file），
+  # CI 只按平台覆盖 RID 和输出目录；三个 RID 都能在 ubuntu 上交叉发布。
   build-editor:
+    needs: [meta]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            rid: win-x64
+          - platform: linux
+            rid: linux-x64
+          - platform: osx
+            rid: osx-arm64
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       # 主项目直接 ProjectReference 到 ThirdParty/Avalonia.PropertyGrid，少了 submodule 编不过
       - uses: actions/checkout@v4
@@ -126,52 +197,56 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Read version from csproj
-        id: version
-        run: |
-          v=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$CSPROJ" | head -1)
-          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "::error::Version '$v' is not a 3-part SemVer (required by Velopack)"
-            exit 1
-          fi
-          echo "Version: $v"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
+      # 发布形态直接在命令行给：FolderProfile.pubxml 里 RID 锁死 win-x64，三平台共用不了
       - name: Publish editor
         run: >
-          dotnet publish "$CSPROJ"
+          dotnet publish "$DESKTOP_CSPROJ"
           -c Release
-          -p:PublishProfile=FolderProfile
-          -p:Version=${{ steps.version.outputs.version }}
-          -o "$PUBLISH_DIR"
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:PublishReadyToRun=false
+          -p:PublishTrimmed=false
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -p:Version=${{ needs.meta.outputs.version }}
+          -o publish
 
       - name: Upload editor build
         uses: actions/upload-artifact@v4
         with:
-          name: editor-build
-          path: ${{ env.PUBLISH_DIR }}
+          name: editor-${{ matrix.platform }}
+          path: publish
           if-no-files-found: error
           retention-days: 7
 
-  # 拼包：两个产物平铺进同一目录（编辑器期望 View 与自己在同一层），再打成便携包。
-  pack:
-    needs: [build-view, build-editor]
+  # 拼包：View 与编辑器平铺进同一目录（编辑器期望 MajdataViewX 与自己同层），再打成 Velopack 便携包。
+  # win / linux 能在任何 OS 上打；mac 包必须在 macOS 上打（依赖 codesign 等系统工具）。
+  pack-win:
+    needs: [meta, build-view, build-editor]
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      VERSION: ${{ needs.build-editor.outputs.version }}
+      VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - name: Download builds
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: view-win
+          path: artifacts/view
+
+      - name: Download editor
+        uses: actions/download-artifact@v4
+        with:
+          name: editor-win
+          path: artifacts/editor
 
       - name: Assemble package dir
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path pkg -Force | Out-Null
-          Copy-Item -Path artifacts/view-build/* -Destination pkg -Recurse -Force
-          Copy-Item -Path artifacts/editor-build/* -Destination pkg -Recurse -Force
+          Copy-Item -Path artifacts/view/* -Destination pkg -Recurse -Force
+          Copy-Item -Path artifacts/editor/* -Destination pkg -Recurse -Force
 
           foreach ($exe in 'MajdataEdit-NeoX.exe', 'MajdataViewX.exe') {
             if (-not (Test-Path (Join-Path pkg $exe))) { throw "$exe missing from package dir" }
@@ -194,6 +269,7 @@ jobs:
             --packVersion $env:VERSION `
             --packDir pkg `
             --channel win `
+            --runtime win-x64 `
             --mainExe MajdataEdit-NeoX.exe `
             --packTitle 'MajdataEdit NeoX' `
             --packAuthors 're-poem' `
@@ -204,44 +280,263 @@ jobs:
       - name: Upload release files
         uses: actions/upload-artifact@v4
         with:
-          name: velopack-release
+          name: velopack-win
           path: Releases/*
           if-no-files-found: error
           retention-days: 14
 
-      # 由 vpk 自己上传：releases.win.json 等内容必须和 Portable 包一起出现在 Release assets 里，
-      # 客户端的 GithubSource 才找得到更新。
-      # 不勾 publish 走 pre-release，tag 带日期与短哈希；旧的 pre-release 先无条件删掉，免得堆积。
-      - name: Publish to GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  pack-linux:
+    needs: [meta, build-view, build-editor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      # 只为取仓库里的图标文件
+      - uses: actions/checkout@v4
+
+      - name: Download view
+        uses: actions/download-artifact@v4
+        with:
+          name: view-linux
+          path: artifacts/view
+
+      - name: Download editor
+        uses: actions/download-artifact@v4
+        with:
+          name: editor-linux
+          path: artifacts/editor
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Assemble package dir
         run: |
-          $stable = '${{ inputs.publish }}' -eq 'true'
-          $tag = "v${env:VERSION}"
-          $pre = @()
+          set -euo pipefail
+          mkdir -p pkg
+          cp -a artifacts/view/. pkg/
+          cp -a artifacts/editor/. pkg/
+          for f in MajdataEdit-NeoX MajdataViewX; do
+            if [ ! -f "pkg/$f" ]; then echo "::error::$f missing from package dir"; exit 1; fi
+            # artifact 上传下载不保留可执行位
+            chmod +x "pkg/$f"
+          done
+          if [ ! -d pkg/MajdataViewX_Data/Plugins/x86_64 ]; then
+            echo "::warning::pkg/MajdataViewX_Data/Plugins/x86_64 not found, ffmpeg waveform decoding will break"
+          fi
 
-          if (-not $stable) {
-            $date = Get-Date -AsUTC -Format 'yyyyMMdd'
-            $sha = $env:GITHUB_SHA.Substring(0, 7)
-            $tag = "v${env:VERSION}-${date}-${sha}"
-            $pre = @('--pre')
+      - name: Install vpk
+        run: |
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
+      # AppImage 要 png 图标；从仓库里的 favicon 现做，做不出来就让 vpk 用内置图标
+      - name: Prepare app icon
+        id: icon
+        run: |
+          set -euo pipefail
+          arg=""
+          if convert "${ICON_ICO}[0]" icon.png >/dev/null 2>&1 && [ -s icon.png ]; then
+            arg="--icon icon.png"
+          fi
+          echo "arg=$arg" >> "$GITHUB_OUTPUT"
+          echo "Icon arg: ${arg:-<builtin>}"
+
+      - name: Pack (portable only)
+        run: |
+          set -euo pipefail
+          # linux 只有 AppImage 一种产物，vpk 不认 --noInst（该选项只给 win/osx 用）
+          vpk pack \
+            --packId "$PACK_ID" \
+            --packVersion "$VERSION" \
+            --packDir pkg \
+            --channel linux \
+            --runtime linux-x64 \
+            --mainExe MajdataEdit-NeoX \
+            --packTitle 'MajdataEdit NeoX' \
+            --packAuthors 're-poem' \
+            --outputDir Releases \
+            --exclude '.*(DoNotShip|BackUpThisFolder).*' \
+            ${{ steps.icon.outputs.arg }}
+
+      - name: Upload release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: velopack-linux
+          path: Releases/*
+          if-no-files-found: error
+          retention-days: 14
+
+  pack-osx:
+    needs: [meta, build-view, build-editor]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      # 只为取仓库里的图标文件
+      - uses: actions/checkout@v4
+
+      - name: Download view
+        uses: actions/download-artifact@v4
+        with:
+          name: view-osx
+          path: artifacts/view
+
+      - name: Download editor
+        uses: actions/download-artifact@v4
+        with:
+          name: editor-osx
+          path: artifacts/editor
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Assemble package dir
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pkg
+          cp -R artifacts/view/. pkg/
+          cp -R artifacts/editor/. pkg/
+          if [ ! -d pkg/MajdataViewX.app ]; then echo "::error::MajdataViewX.app missing from package dir"; exit 1; fi
+          if [ ! -f pkg/MajdataEdit-NeoX ]; then echo "::error::MajdataEdit-NeoX missing from package dir"; exit 1; fi
+          # artifact 上传下载不保留可执行位
+          chmod +x pkg/MajdataEdit-NeoX
+          chmod +x pkg/MajdataViewX.app/Contents/MacOS/*
+          if [ ! -d pkg/MajdataViewX.app/Contents/Plugins/arm64 ]; then
+            echo "::warning::pkg/MajdataViewX.app/Contents/Plugins/arm64 not found, ffmpeg waveform decoding will break"
+          fi
+
+      - name: Install vpk
+        shell: bash
+        run: |
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      # Velopack 自动生成 .app 时只收 .icns（不给就用内置图标），用仓库里的 favicon 现做
+      - name: Prepare app icon
+        id: icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          arg=""
+          if sips -s format png "$ICON_ICO" --out icon.png >/dev/null 2>&1 && [ -s icon.png ]; then
+            rm -rf AppIcon.iconset
+            mkdir -p AppIcon.iconset
+            for size in 16 32 128 256 512; do
+              sips -z "$size" "$size" icon.png --out "AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+              sips -z "$((size * 2))" "$((size * 2))" icon.png --out "AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+            done
+            if iconutil -c icns AppIcon.iconset -o icon.icns >/dev/null 2>&1 && [ -s icon.icns ]; then
+              arg="--icon icon.icns"
+            fi
+          fi
+          echo "arg=$arg" >> "$GITHUB_OUTPUT"
+          echo "Icon arg: ${arg:-<builtin>}"
+
+      - name: Pack (portable only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          vpk pack \
+            --packId "$PACK_ID" \
+            --packVersion "$VERSION" \
+            --packDir pkg \
+            --channel osx \
+            --runtime osx-arm64 \
+            --mainExe MajdataEdit-NeoX \
+            --packTitle 'MajdataEdit NeoX' \
+            --packAuthors 're-poem' \
+            --outputDir Releases \
+            --noInst \
+            --exclude '.*(DoNotShip|BackUpThisFolder).*' \
+            ${{ steps.icon.outputs.arg }}
+
+      - name: Upload release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: velopack-osx
+          path: Releases/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # 三个 channel 串行上传到同一个 Release：由 vpk 自己传，releases.<channel>.json 等内容
+  # 必须和包一起出现在 Release assets 里，客户端的 GithubSource 才找得到更新。
+  publish:
+    needs: [meta, pack-win, pack-linux, pack-osx]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Download win release files
+        uses: actions/download-artifact@v4
+        with:
+          name: velopack-win
+          path: Releases/win
+
+      - name: Download linux release files
+        uses: actions/download-artifact@v4
+        with:
+          name: velopack-linux
+          path: Releases/linux
+
+      - name: Download osx release files
+        uses: actions/download-artifact@v4
+        with:
+          name: velopack-osx
+          path: Releases/osx
+
+      - name: Install vpk
+        run: |
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      # 不勾 publish 走 pre-release，tag 带日期与短哈希；旧的 pre-release 先无条件删掉，免得堆积。
+      - name: Compute tag
+        id: tag
+        run: |
+          set -euo pipefail
+          stable='${{ inputs.publish }}'
+          tag="v${VERSION}"
+          prerelease=false
+          if [ "$stable" != 'true' ]; then
+            prerelease=true
+            tag="v${VERSION}-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
             # 只清上一个 pre-release（gh release list 按创建时间倒序，取最新一条）
-            $stale = gh release list --json tagName,isPrerelease --limit 50 |
-              ConvertFrom-Json | Where-Object { $_.isPrerelease } | Select-Object -First 1
-            if ($stale) {
-              Write-Host "Deleting previous pre-release $($stale.tagName)"
-              gh release delete $stale.tagName --cleanup-tag -y
-            }
-          }
+            stale=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease --limit 50 \
+              --jq '[.[] | select(.isPrerelease)][0].tagName // empty')
+            if [ -n "$stale" ]; then
+              echo "Deleting previous pre-release $stale"
+              gh release delete "$stale" --repo "$GITHUB_REPOSITORY" --cleanup-tag -y
+            fi
+          fi
+          echo "Publishing $tag (pre-release: $prerelease)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
-          Write-Host "Publishing $tag (pre-release: $(-not $stable))"
-          vpk upload github `
-            --outputDir Releases `
-            --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" `
-            --token $env:GH_TOKEN `
-            --channel win `
-            --tag $tag `
-            --publish `
-            --merge @pre
+      - name: Upload to GitHub Release
+        run: |
+          set -euo pipefail
+          pre=()
+          if [ '${{ steps.tag.outputs.prerelease }}' = 'true' ]; then pre=(--pre); fi
+          for channel in win linux osx; do
+            echo "=== channel: $channel ==="
+            vpk upload github \
+              --outputDir "Releases/$channel" \
+              --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
+              --token "$GH_TOKEN" \
+              --channel "$channel" \
+              --tag "${{ steps.tag.outputs.tag }}" \
+              --publish \
+              --merge \
+              "${pre[@]}"
+          done
