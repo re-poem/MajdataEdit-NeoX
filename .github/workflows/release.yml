@@ -134,6 +134,7 @@ jobs:
 
       # buildsPath 落在哪一层文档没写死，直接搜出来，别猜。
       # 顺手把产物名整理成编辑器期望的样子（Linux 的 Unity 产物默认叫 MajdataViewX.x86_64）。
+      # game-ci 容器是 root，产物属 root，改文件/目录要 sudo，别指望普通用户权限。
       - name: Locate build output
         id: locate
         shell: bash
@@ -144,15 +145,12 @@ jobs:
               exe=$(find . -path '*/Library' -prune -o -type f -name 'MajdataViewX.exe' -print -quit)
               if [ -z "$exe" ]; then echo "::error::Unity build produced no MajdataViewX.exe"; exit 1; fi
               dir=$(dirname "$exe")
-              # 用户已关 D3D12，但构建仍会留下一个 D3D12 目录
-              find "$dir" -type d -name D3D12 -prune -exec rm -rf {} +
               ;;
             linux)
               exe=$(find . -path '*/Library' -prune -o -type f \( -name 'MajdataViewX' -o -name 'MajdataViewX.x86_64' \) -print -quit)
               if [ -z "$exe" ]; then echo "::error::Unity build produced no MajdataViewX executable"; exit 1; fi
               dir=$(dirname "$exe")
-              if [ "$(basename "$exe")" = 'MajdataViewX.x86_64' ]; then mv "$exe" "$dir/MajdataViewX"; fi
-              chmod +x "$dir/MajdataViewX"
+              if [ "$(basename "$exe")" = 'MajdataViewX.x86_64' ]; then sudo mv "$exe" "$dir/MajdataViewX"; fi
               ;;
             osx)
               app=$(find . -path '*/Library' -prune -o -type d -name 'MajdataViewX.app' -print -quit)
