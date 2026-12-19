@@ -290,6 +290,13 @@ jobs:
             --noInst `
             --exclude '.*(DoNotShip|BackUpThisFolder).*'
 
+      # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
+      - name: Drop previous package
+        shell: pwsh
+        run: |
+          Get-ChildItem Releases -Filter *.nupkg | Where-Object { $_.Name -notlike "*$env:VERSION*" } |
+            ForEach-Object { Write-Host "Removing previous package $($_.Name)"; Remove-Item $_.FullName -Force }
+
       - name: Upload release files
         uses: actions/upload-artifact@v4
         with:
@@ -385,6 +392,18 @@ jobs:
             --outputDir Releases \
             --exclude '.*(DoNotShip|BackUpThisFolder).*' \
             ${{ steps.icon.outputs.arg }}
+
+      # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
+      - name: Drop previous package
+        run: |
+          set -euo pipefail
+          for f in Releases/*.nupkg; do
+            [ -e "$f" ] || continue
+            case "$(basename "$f")" in
+              *"${VERSION}"*) ;;
+              *) echo "Removing previous package $f"; rm -f "$f" ;;
+            esac
+          done
 
       - name: Upload release files
         uses: actions/upload-artifact@v4
@@ -494,6 +513,19 @@ jobs:
             --noInst \
             --exclude '.*(DoNotShip|BackUpThisFolder).*' \
             ${{ steps.icon.outputs.arg }}
+
+      # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
+      - name: Drop previous package
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in Releases/*.nupkg; do
+            [ -e "$f" ] || continue
+            case "$(basename "$f")" in
+              *"${VERSION}"*) ;;
+              *) echo "Removing previous package $f"; rm -f "$f" ;;
+            esac
+          done
 
       - name: Upload release files
         uses: actions/upload-artifact@v4
