@@ -228,6 +228,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.meta.outputs.version }}
+      # 拉上一版包用来出 delta（和 publish 用同一个跨仓库 PAT）
+      GH_TOKEN: ${{ secrets.VIEW_REPO_TOKEN }}
     steps:
       - name: Download builds
         uses: actions/download-artifact@v4
@@ -261,6 +263,17 @@ jobs:
           dotnet tool install --global vpk --version $env:VPK_VERSION
           "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
 
+      # 输出目录是空的，vpk 找不到上一版就不出 delta；先把上一版 full 包从发布仓库拉回来
+      - name: Download previous release (for delta)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $repo = "https://github.com/$env:RELEASE_REPO"
+          vpk download github --repoUrl $repo --token $env:GH_TOKEN --channel win --outputDir Releases
+          if (-not (Get-ChildItem Releases -Filter *.nupkg -ErrorAction SilentlyContinue)) {
+            vpk download github --repoUrl $repo --token $env:GH_TOKEN --channel win --outputDir Releases --pre
+          }
+
       - name: Pack (portable only)
         shell: pwsh
         run: |
@@ -291,6 +304,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.meta.outputs.version }}
+      # 拉上一版包用来出 delta（和 publish 用同一个跨仓库 PAT）
+      GH_TOKEN: ${{ secrets.VIEW_REPO_TOKEN }}
     steps:
       # 只为取仓库里的图标文件
       - uses: actions/checkout@v4
@@ -343,6 +358,17 @@ jobs:
           echo "arg=$arg" >> "$GITHUB_OUTPUT"
           echo "Icon arg: ${arg:-<builtin>}"
 
+      # 输出目录是空的，vpk 找不到上一版就不出 delta；先把上一版 full 包从发布仓库拉回来
+      - name: Download previous release (for delta)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          repo="https://github.com/$RELEASE_REPO"
+          vpk download github --repoUrl "$repo" --token "$GH_TOKEN" --channel linux --outputDir Releases || true
+          if ! ls Releases/*.nupkg >/dev/null 2>&1; then
+            vpk download github --repoUrl "$repo" --token "$GH_TOKEN" --channel linux --outputDir Releases --pre || true
+          fi
+
       - name: Pack (portable only)
         run: |
           set -euo pipefail
@@ -374,6 +400,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.meta.outputs.version }}
+      # 拉上一版包用来出 delta（和 publish 用同一个跨仓库 PAT）
+      GH_TOKEN: ${{ secrets.VIEW_REPO_TOKEN }}
     steps:
       # 只为取仓库里的图标文件
       - uses: actions/checkout@v4
@@ -436,6 +464,18 @@ jobs:
           fi
           echo "arg=$arg" >> "$GITHUB_OUTPUT"
           echo "Icon arg: ${arg:-<builtin>}"
+
+      # 输出目录是空的，vpk 找不到上一版就不出 delta；先把上一版 full 包从发布仓库拉回来
+      - name: Download previous release (for delta)
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          repo="https://github.com/$RELEASE_REPO"
+          vpk download github --repoUrl "$repo" --token "$GH_TOKEN" --channel osx --outputDir Releases || true
+          if ! ls Releases/*.nupkg >/dev/null 2>&1; then
+            vpk download github --repoUrl "$repo" --token "$GH_TOKEN" --channel osx --outputDir Releases --pre || true
+          fi
 
       - name: Pack (portable only)
         shell: bash
