@@ -28,6 +28,8 @@ env:
   VPK_VERSION: 1.2.161
   PACK_ID: MajdataEdit-NeoX
   VIEW_REPO: re-poem/MajdataViewX
+  # Release 发到 ViewX 仓库：UpdaterManager.ReleasesRepoUrl 指向那里，GithubSource 只从它的 assets 找更新
+  RELEASE_REPO: re-poem/MajdataViewX
   # 版本号在主项目 csproj；可执行文件的发布配置（FolderProfile.pubxml）挂在 Desktop 项目下
   VERSION_CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX/MajdataEdit_NeoX.csproj
   DESKTOP_CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX.Desktop/MajdataEdit_NeoX.Desktop.csproj
@@ -269,7 +271,7 @@ jobs:
             --channel win `
             --runtime win-x64 `
             --mainExe MajdataEdit-NeoX.exe `
-            --packTitle 'MajdataEdit NeoX' `
+            --packTitle 'MajdataEdit-NeoX' `
             --packAuthors 're-poem' `
             --outputDir Releases `
             --noInst `
@@ -352,7 +354,7 @@ jobs:
             --channel linux \
             --runtime linux-x64 \
             --mainExe MajdataEdit-NeoX \
-            --packTitle 'MajdataEdit NeoX' \
+            --packTitle 'MajdataEdit-NeoX' \
             --packAuthors 're-poem' \
             --outputDir Releases \
             --exclude '.*(DoNotShip|BackUpThisFolder).*' \
@@ -446,7 +448,7 @@ jobs:
             --channel osx \
             --runtime osx-arm64 \
             --mainExe MajdataEdit-NeoX \
-            --packTitle 'MajdataEdit NeoX' \
+            --packTitle 'MajdataEdit-NeoX' \
             --packAuthors 're-poem' \
             --outputDir Releases \
             --noInst \
@@ -469,7 +471,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.meta.outputs.version }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 发布到另一个仓库（RELEASE_REPO）要 PAT：GITHUB_TOKEN 只对当前仓库有写权限
+      GH_TOKEN: ${{ secrets.VIEW_REPO_TOKEN }}
     steps:
       - uses: actions/setup-dotnet@v4
         with:
@@ -509,12 +512,14 @@ jobs:
           if [ "$stable" != 'true' ]; then
             prerelease=true
             tag="v${VERSION}-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-            # 只清上一个 pre-release（gh release list 按创建时间倒序，取最新一条）
-            stale=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease --limit 50 \
-              --jq '[.[] | select(.isPrerelease)][0].tagName // empty')
+            # 只清本 workflow 上一次发的 pre-release（tag 形如 v<版本>-<yyyymmdd>-<短哈希>），
+            # ViewX 仓库还有自己的 nightly 等 pre-release，别误删
+            stale=$(gh release list --repo "$RELEASE_REPO" --json tagName,isPrerelease --limit 100 \
+              --jq '.[] | select(.isPrerelease) | .tagName' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?-[0-9]{8}-[0-9a-f]{7}$' | head -1 || true)
             if [ -n "$stale" ]; then
               echo "Deleting previous pre-release $stale"
-              gh release delete "$stale" --repo "$GITHUB_REPOSITORY" --cleanup-tag -y
+              gh release delete "$stale" --repo "$RELEASE_REPO" --cleanup-tag -y
             fi
           fi
           echo "Publishing $tag (pre-release: $prerelease)"
@@ -530,7 +535,7 @@ jobs:
             echo "=== channel: $channel ==="
             vpk upload github \
               --outputDir "Releases/$channel" \
-              --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
+              --repoUrl "https://github.com/$RELEASE_REPO" \
               --token "$GH_TOKEN" \
               --channel "$channel" \
               --tag "${{ steps.tag.outputs.tag }}" \
