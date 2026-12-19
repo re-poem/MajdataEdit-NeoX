@@ -36,8 +36,9 @@
     <PackageVersion Include="Svg.Controls.Skia.Avalonia" Version="12.2.0.1" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="WebSocketSharp-netstandard" Version="1.0.1" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <!-- 与 CI 的 .NET 10 SDK（10.0.4xx 自带 Roslyn 5.9）对齐；超过编译器版本会被 CS9057 拒绝加载，generator 失效 -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageVersion Include="NuGet.Versioning" Version="8.0.1" />
     <PackageVersion Include="NLua" Version="1.7.9" />
