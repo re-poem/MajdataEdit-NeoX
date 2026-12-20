@@ -9,8 +9,12 @@ namespace MajdataEdit_NeoX.Base;
 
 public static partial class MajEnv
 {
+    /// <summary>包标识，必须与打包脚本的 <c>--packId</c> 一致；Linux 的 XDG 数据目录也拿它当子目录名。</summary>
+    public const string PackId = "MajdataEdit-NeoX";
+
     /// <summary>
     /// 程序目录，就是 Velopack 的 <c>current</c>，每次更新会被整个替换，只能当只读用。
+    /// Linux 上是 AppImage 挂载点里的 <c>usr/bin</c>，本身就是只读的。
     /// </summary>
     public static string MajBase
     {
@@ -30,7 +34,8 @@ public static partial class MajEnv
     }
 
     /// <summary>
-    /// 可写数据目录：即 <c>current</c> 的上一级）。
+    /// 可写数据目录：桌面上是 Velopack 根目录（<c>current</c> 的上一级），
+    /// 不在 Velopack 布局里（开发直跑、解压出来的便携目录）退回程序目录。
     /// </summary>
     public static string MajData
     {
@@ -45,7 +50,16 @@ public static partial class MajEnv
                 return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             }
 
-            return VelopackRoot ?? MajBase;
+            var root = VelopackRoot;
+            // Linux 的 AppImage 布局里 RootAppDir 是 .AppImage 文件本身，只能放 XDG 数据目录。
+            if (OperatingSystem.IsLinux() && root is not null && !Directory.Exists(root))
+            {
+                var dataHome = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrEmpty(dataHome))
+                    return Path.Combine(dataHome, PackId);
+            }
+
+            return root ?? MajBase;
         }
     }
 

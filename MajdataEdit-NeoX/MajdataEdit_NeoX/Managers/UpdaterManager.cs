@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using MajdataEdit_NeoX.Base;
 using Velopack;
 using Velopack.Sources;
 
@@ -18,7 +19,7 @@ namespace MajdataEdit_NeoX.Managers;
 internal sealed class UpdaterManager
 {
     /// <summary>包标识。改这里就必须同步改打包脚本里的 <c>--packId</c>，否则永远查不到更新。</summary>
-    public const string PackId = "MajdataEdit-NeoX";
+    public const string PackId = MajEnv.PackId;
 
     /// <summary>发布面。之所以写死而不是配置项：跟 packId 一样属于构建期约定，用户改不动也不用改。</summary>
     private const string ReleasesRepoUrl = "https://github.com/re-poem/MajdataViewX";
