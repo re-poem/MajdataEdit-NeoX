@@ -189,9 +189,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # 主项目直接 ProjectReference 到 ThirdParty/Avalonia.PropertyGrid，少了 submodule 编不过
+      # lfs 必须开：子模块的 PNG 全走 LFS，漏拉时嵌进 dll 的是 134 字节的指针文本，
+      # PropertyGrid 模板加载图片即崩（Settings 一打开就 crash）
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          lfs: true
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -210,6 +213,14 @@ jobs:
           -p:DebugSymbols=false
           -p:Version=${{ needs.meta.outputs.version }}
           -o publish
+
+      # 子模块 LFS 漏拉时资源会变成指针文本，运行期才崩，这里直接把发布拦下来
+      - name: Fail on LFS pointers in output
+        run: |
+          if grep -rl "https://git-lfs.github.com/spec/v1" publish; then
+            echo "::error::LFS pointer files leaked into publish output"
+            exit 1
+          fi
 
       - name: Upload editor build
         uses: actions/upload-artifact@v4
