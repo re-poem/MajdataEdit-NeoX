@@ -93,8 +93,7 @@ public static partial class MajEnv
 
     public const string PlayheadShmName = "majdata_playhead";
 
-    public static string DefaultBackgroundImageFile => GetBasePath("xxlb.png");
-
+    public static string DefaultBackgroundImageFile => GetDataPath("xxlb.png");
     public static string CompletionFile => GetDataPath("completions.json");
     public static string SettingsFile => GetDataPath("Settings.json");
     public static string LayoutFile => GetDataPath("layout.json");
