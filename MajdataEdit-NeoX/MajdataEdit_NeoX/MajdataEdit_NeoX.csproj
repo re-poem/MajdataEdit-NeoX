@@ -44,6 +44,8 @@
 		<PackageReference Include="Microsoft.Data.Sqlite" />
 		<PackageReference Include="NuGet.Versioning" />
 		<PackageReference Include="NLua" />
+		<PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+		<PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" />
 		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
 		<PackageReference Include="SkiaSharp" />
 		<PackageReference Include="Svg.Controls.Skia.Avalonia" />
