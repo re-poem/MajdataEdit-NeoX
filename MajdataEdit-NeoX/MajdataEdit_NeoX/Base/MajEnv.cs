@@ -93,13 +93,13 @@ public static partial class MajEnv
 
     public const string PlayheadShmName = "majdata_playhead";
 
-    public static string DefaultBackgroundImageFile => GetDataPath("xxlb.png");
+    /// <summary>默认背景图：内嵌在程序集里（AvaloniaResource），走 avares://，不落盘也不可自定义。</summary>
+    public static string DefaultBackgroundImageFile => "avares://MajdataEdit_NeoX/xxlb.png";
     public static string CompletionFile => GetDataPath("completions.json");
     public static string SettingsFile => GetDataPath("Settings.json");
     public static string LayoutFile => GetDataPath("layout.json");
     public static string CrashFile => GetDataPath("crash.log");
     public static string DatabaseFile => GetDataPath("editor.db");
-    public static string GrammarFile => GetDataPath("simai.tmLanguage.json");
     public static string LuaPluginsPath => GetDataPath("Plugins");
 
     /// <summary>
@@ -122,31 +122,25 @@ public static partial class MajEnv
     }
 
     /// <summary>
-    /// 把包内默认文件铺进可写目录，只在目标不存在时动手，用户自己改过的内容不会被默认值盖掉。
+    /// 铺开可写数据目录
     /// </summary>
     public static void InitializeUserFiles()
     {
         Directory.CreateDirectory(MajData);
         Directory.CreateDirectory(LuaPluginsPath);
 
-        CopyDefaultFile("completions.json", CompletionFile);
-        CopyDefaultFile("simai.tmLanguage.json", GrammarFile);
-        CopyDefaultFile("xxlb.png", DefaultBackgroundImageFile);
-        CopyDefaultFile("Plugins/Mirror.lua", Path.Combine(LuaPluginsPath, "Mirror.lua"));
-        CopyDefaultFile("Plugins/Subdivide.lua", Path.Combine(LuaPluginsPath, "Subdivide.lua"));
-        CopyDefaultFile("Plugins/-template.lua", Path.Combine(LuaPluginsPath, "-template.lua"));
+        // 用户自定义
+        CopyFile("completions.json", CompletionFile, replace: false);
+
+        // Lua 插件是给用户参考的样例
+        CopyFile("Plugins/Mirror.lua", Path.Combine(LuaPluginsPath, "Mirror.lua"), replace: true);
+        CopyFile("Plugins/Subdivide.lua", Path.Combine(LuaPluginsPath, "Subdivide.lua"), replace: true);
+        CopyFile("Plugins/-template.lua", Path.Combine(LuaPluginsPath, "-template.lua"), replace: true);
     }
 
-    private static void CopyDefaultFile(string packageName, string destination)
+    private static void CopyFile(string packageName, string destination, bool replace)
     {
-        if (File.Exists(destination)) return;
-
-        var legacyFile = GetBasePath(packageName.Replace('/', Path.DirectorySeparatorChar));
-        if (File.Exists(legacyFile))
-        {
-            File.Copy(legacyFile, destination);
-            return;
-        }
+        if (!replace && File.Exists(destination)) return;
 
         var resourceName = $"MajdataEdit_NeoX.{packageName.Replace('/', '.')}";
         using var source = typeof(MajEnv).Assembly.GetManifestResourceStream(resourceName);

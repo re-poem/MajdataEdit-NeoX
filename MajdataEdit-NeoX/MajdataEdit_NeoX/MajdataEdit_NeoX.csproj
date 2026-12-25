@@ -64,10 +64,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<AvaloniaResource Include="xxlb.png" />
 		<EmbeddedResource Include="completions.json" />
 		<EmbeddedResource Include="simai.tmLanguage.json" />
 		<EmbeddedResource Include="Assets\Themes\*.json" />
-		<EmbeddedResource Include="xxlb.png" />
 		<EmbeddedResource Include="Plugins\*.lua" />
 	</ItemGroup>
 

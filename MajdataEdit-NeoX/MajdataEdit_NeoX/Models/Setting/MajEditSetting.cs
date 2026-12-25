@@ -1,4 +1,5 @@
 ﻿using Avalonia.Media;
+using MajdataEdit_NeoX.Base;
 using MajdataEdit_NeoX.Lang;
 using PropertyModels.ComponentModel;
 using PropertyModels.ComponentModel.DataAnnotations;
@@ -67,7 +68,7 @@ public class MajEditSetting
     [Category(LangKeys.Cat_Edit_EditorBackgroundSetting)]
     [DisplayName(LangKeys.Set_EditorBackgroundImagePath)]
     [PathBrowsable(Filters = "Image Files|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All Files|*.*")]
-    public string BackgroundImagePath { get; set; } = "xxlb.png";
+    public string BackgroundImagePath { get; set; } = MajEnv.DefaultBackgroundImageFile;
 
     [Category(LangKeys.Cat_Edit_EditorBackgroundSetting)]
     [DisplayName(LangKeys.Set_EditorBackgroundImageOpacity)]

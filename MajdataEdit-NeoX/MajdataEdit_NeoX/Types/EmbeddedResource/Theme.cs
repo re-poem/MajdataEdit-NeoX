@@ -5,7 +5,7 @@ using System.Linq;
 using TextMateSharp.Internal.Themes.Reader;
 using TextMateSharp.Themes;
 
-namespace MajdataEdit_NeoX.Types;
+namespace MajdataEdit_NeoX.Types.EmbeddedResource;
 
 /// <summary>
 /// VSCode 默认亮/暗主题（Dark Modern / Light Modern）的配色。

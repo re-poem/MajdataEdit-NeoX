@@ -15,7 +15,7 @@ using MajdataEdit_NeoX.Base;
 using MajdataEdit_NeoX.Managers.TextMarkers;
 using MajdataEdit_NeoX.Models.Fumen;
 using MajdataEdit_NeoX.Services;
-using MajdataEdit_NeoX.Types;
+using MajdataEdit_NeoX.Types.EmbeddedResource;
 using MajSimai.Diagnostics;
 using System;
 using System.Collections.Generic;
@@ -35,7 +35,7 @@ public partial class FumenEditorView : UserControl, IEditorService
         InputMethod.SetIsInputMethodEnabled(Editor.TextArea, false);
 
         var install = TextMate.InstallTextMate(Editor, _registryOptions);
-        install.SetGrammarFile(MajEnv.GrammarFile);
+        install.SetGrammar(SimaiRegistryOptions.ScopeName);
         _textMate = install;
         ApplyEditorTheme();
         // FluentTheme 的亮暗切换不会带上 TextMate 主题，这里自己跟；
@@ -131,7 +131,7 @@ public partial class FumenEditorView : UserControl, IEditorService
     public partial int CaretOffset { get; set; }
 
 
-    private readonly RegistryOptions _registryOptions = new(ThemeName.DarkPlus);
+    private readonly SimaiRegistryOptions _registryOptions = new();
     private readonly TextMate.Installation _textMate;
 
     private TextDocument? _doc;
@@ -235,7 +235,7 @@ public partial class FumenEditorView : UserControl, IEditorService
     private void ApplyEditorTheme()
     {
         var dark = ActualThemeVariant != ThemeVariant.Light;
-        _textMate.SetTheme(Types.Theme.Get(dark ? Types.Theme.Kind.Dark : Types.Theme.Kind.Light));
+        _textMate.SetTheme(Types.EmbeddedResource.Theme.Get(dark ? Types.EmbeddedResource.Theme.Kind.Dark : Types.EmbeddedResource.Theme.Kind.Light));
 
         if (ThemeBrush("editor.foreground") is { } foreground)
         {

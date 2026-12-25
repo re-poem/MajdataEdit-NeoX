@@ -1,3 +1,4 @@
+-- Bundled reference script, overwritten on every launch. Add your own .lua file for custom plugins.
 -- Mirror / Rotate: Simai 谱面文本的镜像 + 45° 旋转变换。
 -- 跟原 MirrorPlugin.cs 行为完全对齐：按 ','/'{'/'}'/'('/')'/'/'/'\`'/HS 结构
 -- 切段，段内按映射表字符级替换。

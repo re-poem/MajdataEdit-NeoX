@@ -1,3 +1,4 @@
+-- Bundled reference script, overwritten on every launch. Add your own .lua file for custom plugins.
 -- 分音：将 {N} 的时间格映射到更细的网格，保持已有音符的时刻不变。
 -- 若细分后音符落在非整数格，保留该区块，避免悄悄改变谱面时序。
 local function subdivide_internal(phrase, multiplier)
