@@ -22,6 +22,8 @@
         WindowDecorations="Full"
         WindowStartupLocation="CenterScreen"
 
+        Padding="4"
+
         x:Class="MajdataEdit_NeoX.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         x:Name="Root">
@@ -154,7 +156,7 @@
 
 
         <!-- 自绘标题栏 -->
-        <Border Grid.Row="0"
+        <Border Grid.Row="0" CornerRadius="4"
                 WindowDecorationProperties.ElementRole="TitleBar">
             <Border.Background>
                 <SolidColorBrush Color="{DynamicResource SystemAltHighColor}" Opacity="0.7" />
@@ -243,10 +245,10 @@
                             Orientation="Horizontal"
                             WindowDecorationProperties.ElementRole="User">
 
-                    <Button Classes="Caption" Click="MinimizeWindow">
+                    <Button Classes="Caption" Click="MinimizeWindow" CornerRadius="4">
                         <PathIcon Data="{StaticResource Icon.Minimize}" Width="10" Height="10"/>
                     </Button>
-                    <Button Classes="Caption" Click="ToggleMaximizeWindow">
+                    <Button Classes="Caption" Click="ToggleMaximizeWindow" CornerRadius="4">
                         <Panel>
                             <PathIcon Data="{StaticResource Icon.Maximize}" Width="10" Height="10"
                                       IsVisible="{Binding !#Root.IsMaximized}"/>
@@ -254,7 +256,7 @@
                                       IsVisible="{Binding #Root.IsMaximized}"/>
                         </Panel>
                     </Button>
-                    <Button Classes="Caption Close" Click="CloseWindow">
+                    <Button Classes="Caption Close" Click="CloseWindow" CornerRadius="4">
                         <PathIcon Data="{StaticResource Icon.Close}" Width="10" Height="10"/>
                     </Button>
                 </StackPanel>
