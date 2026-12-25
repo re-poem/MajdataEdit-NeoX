@@ -40,7 +40,8 @@
                 <Separator Margin="10,24,10,0" Opacity="0.5"/>
 
 
-                <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" Margin="0,14,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center" Margin="0,14,0,0"
+                            svg:Svg.CurrentColor="{DynamicResource SystemBaseHighColor}">
                     <Button Command="{Binding #Root.OpenAboutLink}" CommandParameter="{x:Static v:AboutLinks.Discord}"
                             Width="40" Height="40" CornerRadius="8">
                         <svg:Svg Path="/Assets/Icons/About/discord.svg" Stretch="Uniform" EnableCache="True" Wireframe="False" />
