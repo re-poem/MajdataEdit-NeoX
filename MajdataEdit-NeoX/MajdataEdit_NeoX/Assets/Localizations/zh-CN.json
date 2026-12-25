@@ -142,6 +142,7 @@
   "Set_ShowHand": "展示Autoplay的手",
   "Set_Slide": "Slide (星星启动)",
   "Set_SmoothSlideAnime": "平滑Slide动画",
+  "Set_SyntaxCheckEnabled": "启用语法检查",
   "Set_Tap": "Tap (登)",
   "Set_TapSpeed": "Tap流速",
   "Set_Touch": "Touch (啪)",

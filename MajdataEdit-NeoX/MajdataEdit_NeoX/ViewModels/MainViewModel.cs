@@ -256,6 +256,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             case nameof(MajSetting.EditSetting.DarkMode):
                 Application.Current!.RequestedThemeVariant = Settings.EditSetting.DarkMode ? ThemeVariant.Dark : ThemeVariant.Light;
                 break;
+            case nameof(MajSetting.EditSetting.SyntaxCheckEnabled):
+                RefreshDiagnostics();
+                break;
         }
         if (ViewSettingPropertyNames.Contains(settingName) ||
             VolumeSettingPropertyNames.Contains(settingName))
@@ -485,11 +488,19 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             if (_debouncedMaidataChangedCts.IsCancellationRequested) return;
 
             if (!parsed) _ = ParseAsync();
-            Diagnostics = SimaiSyntaxChecker.CheckChart(Fumen.AsSpan());
+            RefreshDiagnostics();
             Signatures = FumenHelper.ParseSignature(Fumen.AsSpan());
         }
         catch (TaskCanceledException) { }
         catch (OperationCanceledException) { }
+    }
+
+    private void RefreshDiagnostics()
+    {
+        // 关掉语法检查就不跑检查，顺带清掉编辑器里残留的波浪线。
+        Diagnostics = Settings.EditSetting.SyntaxCheckEnabled
+            ? SimaiSyntaxChecker.CheckChart(Fumen.AsSpan())
+            : [];
     }
 
     // ========编辑态========

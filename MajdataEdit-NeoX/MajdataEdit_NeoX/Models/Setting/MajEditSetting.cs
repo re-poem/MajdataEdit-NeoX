@@ -24,6 +24,10 @@ public class MajEditSetting
     [DisplayName(LangKeys.Set_AutoCheckUpdatesOnStartup)]
     public bool AutoCheckUpdatesOnStartup { get; set; } = true;
 
+    [Category(LangKeys.Cat_Edit_BaseSetting)]
+    [DisplayName(LangKeys.Set_SyntaxCheckEnabled)]
+    public bool SyntaxCheckEnabled { get; set; } = true;
+
 
     [Category(LangKeys.Cat_Edit_AutoSave)]
     [DisplayName(LangKeys.Set_AutoSaveEnabled)]
