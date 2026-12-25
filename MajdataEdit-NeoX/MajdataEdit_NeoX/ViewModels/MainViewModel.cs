@@ -77,7 +77,6 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         // 会话标记：先把本次标脏，同时拿到「上次没正常退出」的证据。
         // 读不懂（库打不开 / 权限）时当作正常退出，宁可少提示一次，不要每次开机都弹。
         _session = new SessionStore(MajEnv.DatabaseFile);
-        _session = new SessionStore(MajEnv.DatabaseFile);
         _interruptedSessionStart = Avalonia.Controls.Design.IsDesignMode ? null : _session.Begin();
 
         _pluginsMng = new();
@@ -543,7 +542,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     }
     public SimaiChart? Chart
     {
-        get => Maidata is { } m ? m.Charts[SelectedDifficulty] : null;
+        get => Maidata?.Charts?[SelectedDifficulty];
     }
 
 
@@ -597,6 +596,11 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         // 换谱面就换监听目标；非本地路径（Android content://、Browser）这里会自己关掉。
         _maidataWatcher.Watch(chart.MaidataLocalPath);
 
+        // 换资源前先留住旧值，换完再放：Bitmap 和 Cimai 的 SimaiChart 都自己持内存，
+        // 只换引用等于泄漏（Bitmap 连终结器都没有）。
+        var previousCover = Cover;
+        var previousMaidata = Maidata;
+
         // 先 Load，然后从 Maidata 的 Changed 进行 Parse
         // 在 View 中它们之间其实是独立的，其它的不一定
         TrackInfo = await ReadTrackInfoAsync(_chartFolder?.Track);
@@ -606,6 +610,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         Maidata = blank
             ? MaidataFile.New()
             : MaidataFile.Parse(await chart.ReadMaidataAsync());
+
+        previousCover?.Dispose();
+        previousMaidata?.Dispose();
 
         return true;
     }
@@ -632,7 +639,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var data = await ReadAllBytesAsync(file);
         try
         {
-            return await Task.Run(() => TrackReader.ReadTrack(data.ToArray()));
+            return await Task.Run(() => TrackReader.ReadTrack(data));
         }
         catch { return null; /* 吞了 */ }
     }
@@ -640,16 +647,17 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (file is null) return null;
 
-        var stream = await file.OpenReadAsync();
+        // Bitmap 不接管传进来的 stream：不关的话文件句柄要等 FileStream 的终结器
+        await using var stream = await file.OpenReadAsync();
         return new Bitmap(stream);
     }
 
-    private static async Task<MemoryStream> ReadAllBytesAsync(IStorageFile file)
+    private static async Task<byte[]> ReadAllBytesAsync(IStorageFile file)
     {
         await using var stream = await file.OpenReadAsync();
         using var buffer = new MemoryStream();
         await stream.CopyToAsync(buffer);
-        return buffer;
+        return buffer.ToArray();
     }
 
 
@@ -957,7 +965,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (_chartFolder is null || source is null) return;
 
         await _chartFolder.ImportAsync(source, ChartMediaKind.Cover);
+        var previousCover = Cover;
         Cover = await ReadCoverAsync(_chartFolder?.Cover);
+        previousCover?.Dispose();
         await LoadAsync();
     }
 
@@ -1687,6 +1697,10 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         await _player.DisposeAsync();
         _chartEditStore.Dispose();
         _pluginsMng.Dispose();
+
+        // 谱面资源：chart 是 Cimai 的原生内存，Cover 的 Bitmap 连终结器都没有，都要显式放
+        Maidata?.Dispose();
+        Cover?.Dispose();
 
         GC.SuppressFinalize(this);
     }
