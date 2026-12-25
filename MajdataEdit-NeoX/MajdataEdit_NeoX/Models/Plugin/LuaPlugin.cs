@@ -1,7 +1,12 @@
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
 using NLua;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,10 +15,6 @@ namespace MajdataEdit_NeoX.Models.Plugin;
 /// <summary>从一个 Lua 文件加载的有序动作表；Process 都在后台线程跑。</summary>
 public sealed class LuaPlugin : IDisposable
 {
-    /// <summary>ShortcutDefinitions 认识的图标键，其余一律当作没有图标（也不会注册快捷键）。</summary>
-    private static readonly HashSet<string> KnownIcons =
-        new(StringComparer.Ordinal) { "mirror_h", "mirror_v", "mirror_180", "rotate_r", "rotate_l" };
-
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<PluginAction> _actions = [];
     private readonly LuaFunction[] _processes;
@@ -49,11 +50,12 @@ public sealed class LuaPlugin : IDisposable
                     ? customName
                     : $"action_{i}";
                 var nameKey = entry["NameKey"] is string key && key.Length > 0 ? key : null;
-                var icon = entry["Icon"] is string iconKey && KnownIcons.Contains(iconKey) ? iconKey : null;
+                var icon = ParseIcon(entry["Icon"] as string);
+                var gesture = ParseGesture(entry["Gesture"] as string, Name, name);
 
                 var index = processes.Count;
                 processes.Add(process);
-                _actions.Add(new PluginAction(Name, name, input => RunAsync(index, input), nameKey, icon));
+                _actions.Add(new PluginAction(Name, name, input => RunAsync(index, input), nameKey, icon, gesture));
             }
 
             _processes = processes.ToArray();
@@ -62,6 +64,39 @@ public sealed class LuaPlugin : IDisposable
         {
             _sandbox.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Icon 是路径表达式（同 StreamGeometry 内容）；空或写错都当作没图标，别让一个图标毁掉整个插件。
+    /// Geometry 认创建它的线程，而插件在后台线程加载，所以得回 UI 线程建，否则菜单一用就抛跨线程异常。
+    /// </summary>
+    private static Geometry? ParseIcon(string? expression)
+    {
+        if (string.IsNullOrWhiteSpace(expression)) return null;
+        try
+        {
+            return Dispatcher.UIThread.CheckAccess()
+                ? Geometry.Parse(expression)
+                : Dispatcher.UIThread.Invoke(() => Geometry.Parse(expression));
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Invalid plugin icon expression: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static KeyGesture? ParseGesture(string? text, string pluginName, string actionName)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            return KeyGesture.Parse(text);
+        }
+        catch
+        {
+            return null;
         }
     }
 

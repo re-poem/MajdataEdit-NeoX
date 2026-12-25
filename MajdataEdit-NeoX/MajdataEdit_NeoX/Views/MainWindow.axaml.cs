@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.PropertyGrid.Services;
-using MajdataEdit_NeoX.Input;
 using MajdataEdit_NeoX.Lang;
 using MajdataEdit_NeoX.Models.Plugin;
 using MajdataEdit_NeoX.Models.Setting;
@@ -90,13 +89,14 @@ public partial class MainWindow : Window
 
             foreach (var action in plugin.Actions)
             {
-                var shortcut = ShortcutDefinitions.ForPluginIcon(action.IconKey);
-
                 var item = new PluginMenuItem
                 {
                     Command = vm.ExecutePluginActionCommand,
                     CommandParameter = action,
-                    InputGesture = shortcut?.Gesture
+                    InputGesture = action.Gesture,
+                    Icon = action.Icon is { } icon
+                        ? new PathIcon { Data = icon, Width = 16, Height = 16 }
+                        : null
                 };
                 ApplyHeader(item, action);
                 EditMenu.Items.Add(item);

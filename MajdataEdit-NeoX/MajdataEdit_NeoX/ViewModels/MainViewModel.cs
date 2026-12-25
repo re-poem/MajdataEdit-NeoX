@@ -1162,8 +1162,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
         foreach (var def in ShortcutDefinitions.All)
         {
-            // 带图标键的条目属于插件动作,由 RebuildPluginShortcuts 按实际插件注册。
-            if (def.PluginIconKey is not null) continue;
+            // 插件动作不在 ResolveCommand 里，它们的快捷键由 RebuildPluginShortcuts 按插件声明的 Gesture 注册。
             if (ResolveCommand(def.FunctionKey) is not { } command) continue;
 
             InputManager.Instance.Register(def.Gesture, command, owner: this);
@@ -1190,7 +1189,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         _ => null,
     };
 
-    /// <summary>按当前插件列表重建插件动作快捷键(图标键 -> 快捷键)。</summary>
+    /// <summary>按当前插件列表重建插件动作快捷键（取各动作自己声明的 Gesture）。</summary>
     private void RebuildPluginShortcuts()
     {
         InputManager.Instance.Unregister(_pluginShortcutOwner);
@@ -1199,10 +1198,10 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             foreach (var action in plugin.Actions)
             {
-                if (ShortcutDefinitions.ForPluginIcon(action.IconKey) is not { } def) continue;
+                if (action.Gesture is not { } gesture) continue;
 
                 InputManager.Instance.Register(
-                    def.Gesture,
+                    gesture,
                     ExecutePluginActionCommand,
                     action,
                     _pluginShortcutOwner);

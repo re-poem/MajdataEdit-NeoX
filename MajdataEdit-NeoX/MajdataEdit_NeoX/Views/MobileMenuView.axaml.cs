@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.PropertyGrid.Services;
 using MajdataEdit_NeoX.ViewModels;
@@ -50,23 +51,43 @@ public partial class MobileMenuView : UserControl
             PluginItems.Children.Add(new Separator());
             foreach (var action in plugin.Actions)
             {
-                var button = new Button
-                {
-                    Command = _viewModel.ExecutePluginActionCommand,
-                    CommandParameter = action
-                };
-                button.Classes.Add("drawerItem");
-                button.Click += CloseDrawer;
+                var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
                 if (action.NameKey is { Length: > 0 } key)
                 {
-                    button.Bind(ContentControl.ContentProperty, new Binding($"[{key}]")
+                    label.Bind(TextBlock.TextProperty, new Binding($"[{key}]")
                     {
                         Source = LocalizationService.Default,
                         Mode = BindingMode.OneWay
                     });
                 }
                 else
-                    button.Content = action.Name;
+                    label.Text = action.Name;
+
+                var content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 12
+                };
+                if (action.Icon is { } icon)
+                {
+                    content.Children.Add(new PathIcon
+                    {
+                        Data = icon,
+                        Width = 18,
+                        Height = 18,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+                content.Children.Add(label);
+
+                var button = new Button
+                {
+                    Command = _viewModel.ExecutePluginActionCommand,
+                    CommandParameter = action,
+                    Content = content
+                };
+                button.Classes.Add("drawerItem");
+                button.Click += CloseDrawer;
                 PluginItems.Children.Add(button);
             }
         }

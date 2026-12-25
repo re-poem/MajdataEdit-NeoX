@@ -1,3 +1,5 @@
+using Avalonia.Input;
+using Avalonia.Media;
 using System;
 using System.Threading.Tasks;
 
@@ -8,4 +10,5 @@ public sealed record PluginAction(
     string Name,
     Func<string, Task<string>> Transform,
     string? NameKey,
-    string? IconKey);
+    Geometry? Icon,
+    KeyGesture? Gesture);
