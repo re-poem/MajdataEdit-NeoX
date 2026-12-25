@@ -1,6 +1,7 @@
 ﻿
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Styling;
 using MajdataEdit_NeoX.ViewModels;
 using System;
 
@@ -21,13 +22,15 @@ public partial class MainView : UserControl
     private async void OnLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
+        if (DataContext is not MainViewModel vm) return;
+
+        Application.Current!.RequestedThemeVariant = vm.Settings.EditSetting.DarkMode ? ThemeVariant.Dark : ThemeVariant.Light;
 
         // 桌面端由 MainWindow.Opened 负责：那时窗口已经 Show 出来，弹窗才有稳定的宿主。
         // 这里只服务没有 MainWindow 的单视图平台（Android / iOS / Browser）。
-        if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
-            return;
-
-        if (DataContext is MainViewModel vm)
+        if (Application.Current?.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+        {
             await vm.NotifyInterruptedExitAsync();
+        }
     }
 }

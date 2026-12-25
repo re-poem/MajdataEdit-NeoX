@@ -12,7 +12,7 @@
 
     <AvaloniaEdit:TextEditor x:Name="Editor"
                              ShowLineNumbers="True"
-                             BorderBrush="#50FFFFFF"
+                             BorderBrush="{DynamicResource SystemControlBackgroundBaseLowBrush}"
                              BorderThickness="0.5"
                              Margin="5"
                              Padding="5"

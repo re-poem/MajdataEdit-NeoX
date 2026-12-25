@@ -3,6 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Styling;
 using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
@@ -12,6 +15,7 @@ using MajdataEdit_NeoX.Base;
 using MajdataEdit_NeoX.Managers.TextMarkers;
 using MajdataEdit_NeoX.Models.Fumen;
 using MajdataEdit_NeoX.Services;
+using MajdataEdit_NeoX.Types;
 using MajSimai.Diagnostics;
 using System;
 using System.Collections.Generic;
@@ -30,8 +34,14 @@ public partial class FumenEditorView : UserControl, IEditorService
         Editor.Options.EnableTextDragDrop = true;
         InputMethod.SetIsInputMethodEnabled(Editor.TextArea, false);
 
-        var install = TextMate.InstallTextMate(Editor, new RegistryOptions(ThemeName.DarkPlus));
+        var install = TextMate.InstallTextMate(Editor, _registryOptions);
         install.SetGrammarFile(MajEnv.GrammarFile);
+        _textMate = install;
+        ApplyEditorTheme();
+        // FluentTheme 的亮暗切换不会带上 TextMate 主题，这里自己跟；
+        ((IThemeVariantHost)this).ActualThemeVariantChanged += (_, _) => ApplyEditorTheme();
+        // 挂到树上前 ActualThemeVariant 可能还是 Default，附上去后再刷一次
+        AttachedToVisualTree += (_, _) => ApplyEditorTheme();
 
         Editor.TextArea.TextEntered += TextArea_TextEntered;
         Editor.TextArea.AddHandler(KeyDownEvent, TextArea_PreviewKeyDown, RoutingStrategies.Tunnel);
@@ -120,6 +130,9 @@ public partial class FumenEditorView : UserControl, IEditorService
     [GeneratedStyledProperty(DefaultBindingMode = BindingMode.TwoWay)]
     public partial int CaretOffset { get; set; }
 
+
+    private readonly RegistryOptions _registryOptions = new(ThemeName.DarkPlus);
+    private readonly TextMate.Installation _textMate;
 
     private TextDocument? _doc;
     private bool _pushing;
@@ -215,6 +228,45 @@ public partial class FumenEditorView : UserControl, IEditorService
     {
         ToolTip.SetIsOpen(Editor.TextArea.TextView, false);
         _tooltipMarker = null;
+    }
+
+
+    // 换 TextMate 主题；顺带把主题里编辑器自身那几笔颜色（没被 token 命中的字符、行号）也刷上
+    private void ApplyEditorTheme()
+    {
+        var dark = ActualThemeVariant != ThemeVariant.Light;
+        _textMate.SetTheme(Types.Theme.Get(dark ? Types.Theme.Kind.Dark : Types.Theme.Kind.Light));
+
+        if (ThemeBrush("editor.foreground") is { } foreground)
+        {
+            Editor.Foreground = foreground;
+            Editor.TextArea.Foreground = foreground;
+        }
+        if (ThemeBrush("editorLineNumber.foreground") is { } lineNumbers)
+            Editor.LineNumbersForeground = lineNumbers;
+
+        // 诊断下划线也是按亮暗取色，换主题后要按新色重画
+        RebuildMarkers();
+    }
+
+    private IBrush? ThemeBrush(string key) =>
+        _textMate.TryGetThemeColor(key, out var value) && TryParseVscodeColor(value, out var color)
+            ? new ImmutableSolidColorBrush(color)
+            : null;
+
+    // VSCode 把 alpha 写在末尾（#RRGGBBAA / #RGBA），Avalonia 认的是开头（#AARRGGBB / #ARGB）
+    private static bool TryParseVscodeColor(string value, out Color color)
+    {
+        var hex = value.StartsWith('#') ? value[1..] : value;
+        var shift = hex.Length switch
+        {
+            8 => 2,
+            4 => 1,
+            _ => 0,
+        };
+        if (shift > 0)
+            hex = hex[^shift..] + hex[..^shift];
+        return Color.TryParse("#" + hex, out color);
     }
 
 

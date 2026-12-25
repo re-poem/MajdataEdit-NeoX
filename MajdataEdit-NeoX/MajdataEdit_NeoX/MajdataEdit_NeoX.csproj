@@ -9,7 +9,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<AvaloniaResource Include="Assets\**" />
+		<!-- Themes 里是 TextMate 主题，运行时当文本读，走嵌入资源而不是 AvaloniaResource -->
+		<AvaloniaResource Include="Assets\**" Exclude="Assets\Themes\**" />
 	</ItemGroup>
 	<ItemGroup>
 		<AdditionalFiles Include="Assets\Localizations\en-US.json" />
@@ -65,6 +66,7 @@
 	<ItemGroup>
 		<EmbeddedResource Include="completions.json" />
 		<EmbeddedResource Include="simai.tmLanguage.json" />
+		<EmbeddedResource Include="Assets\Themes\*.json" />
 		<EmbeddedResource Include="xxlb.png" />
 		<EmbeddedResource Include="Plugins\*.lua" />
 	</ItemGroup>

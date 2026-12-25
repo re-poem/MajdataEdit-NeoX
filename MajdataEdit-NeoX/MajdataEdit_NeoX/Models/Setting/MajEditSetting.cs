@@ -58,6 +58,10 @@ public class MajEditSetting
     [DisplayName(LangKeys.Set_WordWrap)]
     public bool WordWrap { get; set; } = true;
 
+    [Category(LangKeys.Cat_Edit_AppearanceSetting)]
+    [DisplayName(LangKeys.Set_DarkMode)]
+    public bool DarkMode { get; set; } = true;
+
 
 
     [Category(LangKeys.Cat_Edit_EditorBackgroundSetting)]

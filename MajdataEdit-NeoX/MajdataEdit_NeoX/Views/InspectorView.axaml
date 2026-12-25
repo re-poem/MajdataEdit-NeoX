@@ -71,7 +71,6 @@
             <NumericUpDown Grid.Column="1" Grid.Row="5" Margin="5 0 5 3"
                            Value="{Binding #Root.Offset}"
                            Increment="0.01"
-                           FormatString="0.##"
                            ShowButtonSpinner="False"/>
 
             <Label VerticalAlignment="Center" HorizontalAlignment="Center"
@@ -169,7 +168,6 @@
             <NumericUpDown Grid.Column="4" Grid.Row="0" Margin="5 0 5 3"
                            Value="{Binding #Root.Offset}"
                            Increment="0.01"
-                           FormatString="0.##"
                            ShowButtonSpinner="False"/>
 
             <Label VerticalAlignment="Center" HorizontalAlignment="Center"

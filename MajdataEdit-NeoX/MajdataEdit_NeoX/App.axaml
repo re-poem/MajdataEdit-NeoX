@@ -3,8 +3,7 @@
 
 			 xmlns:local="using:MajdataEdit_NeoX"
 
-			 x:Class="MajdataEdit_NeoX.App"
-			 RequestedThemeVariant="Default">
+			 x:Class="MajdataEdit_NeoX.App">
 	<!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
 
 	<Application.DataTemplates>
@@ -15,23 +14,56 @@
 
 	<!-- 窗口缩放动画需要WindowDecorations="Full"，但是会导致avalonia自己画导航，这里给它抹掉，经测试不能放在Window.Resources... -->
 	<Application.Resources>
-		<ControlTheme x:Key="{x:Type WindowDrawnDecorations}" TargetType="WindowDrawnDecorations">
-			<Setter Property="Template">
-				<WindowDrawnDecorationsTemplate>
-					<WindowDrawnDecorationsContent>
-						<WindowDrawnDecorationsContent.Overlay>
-							<DockPanel Height="{TemplateBinding TitleBarHeight}"
-									   VerticalAlignment="Top"
-									   Margin="{TemplateBinding ShadowThickness}"/>
-						</WindowDrawnDecorationsContent.Overlay>
-					</WindowDrawnDecorationsContent>
-				</WindowDrawnDecorationsTemplate>
-			</Setter>
-		</ControlTheme>
+		<ResourceDictionary>
+			<!-- Dock 的边框/分隔线默认走 DockThemeBorderLowBrush → SystemBaseMediumLowColor（一坨中灰），
+			     盖成 VSCode 主题里的边框色：Light 用 tab.border/sideBar.border #E5E5E5，Dark 用 #2B2B2B。
+			     DockDocumentContentBorderBrush、DockWindowChromeBorderBrush 在 Dock 主题里是 StaticResource
+			     指向 DockBorderSubtleBrush，所以得单独列出来盖 -->
+			<ResourceDictionary.ThemeDictionaries>
+				<ResourceDictionary x:Key="Light">
+					<SolidColorBrush x:Key="DockBorderSubtleBrush" Color="#FFE5E5E5" />
+					<SolidColorBrush x:Key="DockBorderStrongBrush" Color="#FFE5E5E5" />
+					<SolidColorBrush x:Key="DockSeparatorBrush" Color="#FFE5E5E5" />
+					<SolidColorBrush x:Key="DockSplitterIdleBrush" Color="#FFE5E5E5" />
+					<SolidColorBrush x:Key="DockDocumentContentBorderBrush" Color="#FFE5E5E5" />
+					<SolidColorBrush x:Key="DockWindowChromeBorderBrush" Color="#FFE5E5E5" />
+				</ResourceDictionary>
+				<ResourceDictionary x:Key="Dark">
+					<SolidColorBrush x:Key="DockBorderSubtleBrush" Color="#FF2B2B2B" />
+					<SolidColorBrush x:Key="DockBorderStrongBrush" Color="#FF2B2B2B" />
+					<SolidColorBrush x:Key="DockSeparatorBrush" Color="#FF2B2B2B" />
+					<SolidColorBrush x:Key="DockSplitterIdleBrush" Color="#FF2B2B2B" />
+					<SolidColorBrush x:Key="DockDocumentContentBorderBrush" Color="#FF2B2B2B" />
+					<SolidColorBrush x:Key="DockWindowChromeBorderBrush" Color="#FF2B2B2B" />
+				</ResourceDictionary>
+			</ResourceDictionary.ThemeDictionaries>
+
+				<ControlTheme x:Key="{x:Type WindowDrawnDecorations}" TargetType="WindowDrawnDecorations">
+				<Setter Property="Template">
+					<WindowDrawnDecorationsTemplate>
+						<WindowDrawnDecorationsContent>
+							<WindowDrawnDecorationsContent.Overlay>
+								<DockPanel Height="{TemplateBinding TitleBarHeight}"
+										   VerticalAlignment="Top"
+										   Margin="{TemplateBinding ShadowThickness}"/>
+							</WindowDrawnDecorationsContent.Overlay>
+						</WindowDrawnDecorationsContent>
+					</WindowDrawnDecorationsTemplate>
+				</Setter>
+			</ControlTheme>
+		</ResourceDictionary>
 	</Application.Resources>
 
 	<Application.Styles>
-		<FluentTheme />
+		<!-- 调色板抄 VSCode 默认主题（Light Modern / Dark Modern）的 colors：
+		     editor.background、sideBar.background、foreground、focusBorder、input.border 等 -->
+		<FluentTheme>
+			<FluentTheme.Palettes>
+				<ColorPaletteResources x:Key="Light" Accent="#ff005fb8" AltHigh="#ffffffff" AltLow="#ffffffff" AltMedium="#ffffffff" AltMediumHigh="#ffffffff" AltMediumLow="#ffffffff" BaseHigh="#ff3b3b3b" BaseLow="#ffcecece" BaseMedium="#ff616161" BaseMediumHigh="#ff1f1f1f" BaseMediumLow="#ff767676" ChromeAltLow="#ff3b3b3b" ChromeBlackHigh="#ff1f1f1f" ChromeBlackLow="#ffcecece" ChromeBlackMedium="#ff3b3b3b" ChromeBlackMediumLow="#ff616161" ChromeDisabledHigh="#ffe5e5e5" ChromeDisabledLow="#ff767676" ChromeGray="#ff8b949e" ChromeHigh="#ffcccccc" ChromeLow="#fff8f8f8" ChromeMedium="#ffe5e5e5" ChromeMediumLow="#fff2f2f2" ChromeWhite="#ffffffff" ListLow="#fff2f2f2" ListMedium="#ffe8e8e8" RegionColor="#fff8f8f8" />
+				<ColorPaletteResources x:Key="Dark" Accent="#ff0078d4" AltHigh="#ff1f1f1f" AltLow="#ff1f1f1f" AltMedium="#ff1f1f1f" AltMediumHigh="#ff1f1f1f" AltMediumLow="#ff1f1f1f" BaseHigh="#ffcccccc" BaseLow="#ff3c3c3c" BaseMedium="#ff9d9d9d" BaseMediumHigh="#ffbbbbbb" BaseMediumLow="#ff6e7681" ChromeAltLow="#ffcccccc" ChromeBlackHigh="#ff181818" ChromeBlackLow="#ff3c3c3c" ChromeBlackMedium="#ff1f1f1f" ChromeBlackMediumLow="#ff181818" ChromeDisabledHigh="#ff2b2b2b" ChromeDisabledLow="#ff9d9d9d" ChromeGray="#ff6e7681" ChromeHigh="#ff3c3c3c" ChromeLow="#ff181818" ChromeMedium="#ff2b2b2b" ChromeMediumLow="#ff1f1f1f" ChromeWhite="#ffffffff" ListLow="#ff2a2d2e" ListMedium="#ff04395e" RegionColor="#ff181818" />
+			</FluentTheme.Palettes>
+		</FluentTheme>
+
 		<StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
 		<DockFluentTheme />
 		<Style Selector="ToolDockControl">

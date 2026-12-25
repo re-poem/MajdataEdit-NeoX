@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.PropertyGrid.Services;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using Cimai;
@@ -251,6 +253,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             case nameof(MajSetting.EditSetting.AutoSaveDebounceSeconds):
             case nameof(MajSetting.EditSetting.AutoSaveKeep):
                 _autoSave.ApplySettings();
+                break;
+            case nameof(MajSetting.EditSetting.DarkMode):
+                Application.Current!.RequestedThemeVariant = Settings.EditSetting.DarkMode ? ThemeVariant.Dark : ThemeVariant.Light;
                 break;
         }
         if (ViewSettingPropertyNames.Contains(settingName) ||
@@ -1128,7 +1133,6 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [RelayCommand]
     public async Task SeekPlayheadTime(double time)
     {
-        PlayheadTime = time;
         MoveCaretToPlayhead(time);
 
         if (_viewState is ViewStatus.Playing)
