@@ -99,7 +99,7 @@ internal sealed class UpdaterManager
             {
                 // locator 交给 Velopack 自己探测：安装位置、channel、日志目录都以安装信息为准。
                 _manager = new UpdateManager(
-                    new GithubSource(ReleasesRepoUrl, accessToken: null, prerelease: false),
+                    new GithubSource(ReleasesRepoUrl, accessToken: null, prerelease: true),
                     new UpdateOptions(),
                     null);
             }
