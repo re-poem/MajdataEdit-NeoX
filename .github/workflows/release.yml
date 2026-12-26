@@ -303,7 +303,10 @@ jobs:
       - name: Drop previous package
         shell: pwsh
         run: |
-          Get-ChildItem Releases -Filter *.nupkg | Where-Object { $_.Name -notlike "*$env:VERSION*" } |
+          # 只保留当前版本自己的包：<packId>[-<channel>]-<version>-{full,delta}.nupkg。
+          # 别用通配 *$env:VERSION*，6.3.1 会把 6.3.10 也当自己人留下来。
+          $keep = "-$([regex]::Escape($env:VERSION))(-[A-Za-z0-9]+)?-(full|delta)\.nupkg$"
+          Get-ChildItem Releases -Filter *.nupkg | Where-Object { $_.Name -notmatch $keep } |
             ForEach-Object { Write-Host "Removing previous package $($_.Name)"; Remove-Item $_.FullName -Force }
 
       - name: Upload release files
@@ -404,10 +407,13 @@ jobs:
           set -euo pipefail
           for f in Releases/*.nupkg; do
             [ -e "$f" ] || continue
-            case "$(basename "$f")" in
-              *"${VERSION}"*) ;;
-              *) echo "Removing previous package $f"; rm -f "$f" ;;
-            esac
+            name=$(basename "$f")
+            # 只保留当前版本自己的包：<packId>[-<channel>]-<version>-{full,delta}.nupkg。
+            # 别用通配 *$VERSION*，6.3.1 会把 6.3.10 也当自己人留下来。
+            if [[ "$name" =~ -${VERSION//./[.]}(-[A-Za-z0-9]+)?-(full|delta)\.nupkg$ ]]; then
+              continue
+            fi
+            echo "Removing previous package $f"; rm -f "$f"
           done
 
       - name: Upload release files
@@ -521,10 +527,13 @@ jobs:
           set -euo pipefail
           for f in Releases/*.nupkg; do
             [ -e "$f" ] || continue
-            case "$(basename "$f")" in
-              *"${VERSION}"*) ;;
-              *) echo "Removing previous package $f"; rm -f "$f" ;;
-            esac
+            name=$(basename "$f")
+            # 只保留当前版本自己的包：<packId>[-<channel>]-<version>-{full,delta}.nupkg。
+            # 别用通配 *$VERSION*，6.3.1 会把 6.3.10 也当自己人留下来。
+            if [[ "$name" =~ -${VERSION//./[.]}(-[A-Za-z0-9]+)?-(full|delta)\.nupkg$ ]]; then
+              continue
+            fi
+            echo "Removing previous package $f"; rm -f "$f"
           done
 
       - name: Upload release files
