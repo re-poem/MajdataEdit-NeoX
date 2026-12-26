@@ -18,6 +18,7 @@ public class LocalizedPropertyGrid : PropertyGrid
     public LocalizedPropertyGrid()
     {
         CustomNameBlock += OnCustomNameBlock;
+        Factories.AddFactory(new LanguageCellEditFactory());
     }
 
     private void OnCustomNameBlock(object? sender, RoutedEventArgs e)
