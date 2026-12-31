@@ -51,7 +51,7 @@
                         <SelectableTextBlock x:Name="PreviewText"
                                              Text="{Binding Preview}"
                                              Padding="6"
-                                             FontFamily="Cascadia Code,Consolas,Menlo,Monospace"
+                                             FontFamily="{StaticResource EditorFont}"
                                              FontSize="13"/>
                     </ScrollViewer>
                     <TextBlock IsVisible="{Binding !HasSelection}"
