@@ -161,6 +161,13 @@ jobs:
               dir=$(dirname "$app")
               ;;
           esac
+          # Unity 生成的调试目录可能几百 MB，不该进包也不该传 artifact。
+          # vpk 的 --exclude 对 release nupkg 不生效（1.2.161 没走 excludeAnnoyances），只能这里删。
+          find "$dir" -depth -type d \( -name '*DoNotShip*' -o -name '*BackUpThisFolder*' \) -exec sudo rm -rf {} +
+          if [ -n "$(find "$dir" \( -name '*DoNotShip*' -o -name '*BackUpThisFolder*' \) -print -quit)" ]; then
+            echo "::error::Unity debug folder still present under $dir"
+            exit 1
+          fi
           echo "Build output: $dir"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
@@ -296,8 +303,7 @@ jobs:
             --packTitle 'MajdataEdit-NeoX' `
             --packAuthors 're-poem' `
             --outputDir Releases `
-            --noInst `
-            --exclude '.*(DoNotShip|BackUpThisFolder).*'
+            --noInst
 
       # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
       - name: Drop previous package
@@ -398,7 +404,6 @@ jobs:
             --packTitle 'MajdataEdit-NeoX' \
             --packAuthors 're-poem' \
             --outputDir Releases \
-            --exclude '.*(DoNotShip|BackUpThisFolder).*' \
             ${{ steps.icon.outputs.arg }}
 
       # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
@@ -517,7 +522,6 @@ jobs:
             --packAuthors 're-poem' \
             --outputDir Releases \
             --noInst \
-            --exclude '.*(DoNotShip|BackUpThisFolder).*' \
             ${{ steps.icon.outputs.arg }}
 
       # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
