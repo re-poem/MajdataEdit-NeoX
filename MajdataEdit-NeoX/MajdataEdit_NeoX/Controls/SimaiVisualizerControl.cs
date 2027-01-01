@@ -107,6 +107,9 @@ internal partial class SimaiVisualizerControl : Control
     [GeneratedDirectProperty(DefaultBindingMode = BindingMode.OneWay)]
     public partial ICommand? Seek { get; set; }
 
+    [GeneratedDirectProperty(DefaultBindingMode = BindingMode.OneWay)]
+    public partial bool SnapBeat { get; set; }
+
     public SimaiVisualizerControl()
     {
         ClipToBounds = true;
@@ -148,7 +151,7 @@ internal partial class SimaiVisualizerControl : Control
         AnimationState animationState, Action requestNextFrame) : ICustomDrawOperation
     {
         // Note colors
-        private static readonly SKColor WaveformColor = new(0, 100, 0, 150);
+        private static readonly SKColor WaveformColor = new(52, 190, 132, 230);
         private static readonly SKColor BpmLineColor = SKColors.Yellow;
         private static readonly SKColor TimingTickColor = SKColors.White;
         private static readonly SKColor TapColor = SKColors.LightPink;
@@ -261,21 +264,34 @@ internal partial class SimaiVisualizerControl : Control
 
             var songLength = trackInfo.Length;
             var currentTime = animationState.Time;
+            if (waveLevels.IsEmpty || songLength <= 0 || width <= 0)
+            {
+                canvas.Restore();
+                return;
+            }
             var step = songLength / waveLevels.Length;
             var deltatime = animationState.Zoom;
 
             // Draw waveform.
             var startIndex = (int)((currentTime - deltatime) / step);
             var stopIndex = (int)((currentTime + deltatime) / step);
-            var linewidth = (float)(width / (stopIndex - startIndex));
+            var visibleCount = Math.Max(1, stopIndex - startIndex);
+            var linewidth = (float)(width / visibleCount);
             var virtualStartIndex = (double)startIndex;
 
-            for (var i = startIndex; i < stopIndex && i < waveLevels.Length; i++)
+            // Group samples per screen column; rendering thousands of overlapping lines stalls the UI.
+            var columns = (int)Math.Ceiling(width);
+            for (var column = 0; column < columns; column++)
             {
-                if (i < 0) continue;
+                var from = Math.Max(0, startIndex + (int)(column * visibleCount / width));
+                var to = Math.Min(waveLevels.Length, startIndex + (int)Math.Ceiling((column + 1) * visibleCount / width));
+                if (from >= to) continue;
+                short peak = 0;
+                for (var i = from; i < to; i++)
+                    if (waveLevels[i] > peak) peak = waveLevels[i];
 
-                var x = (i - startIndex) * linewidth;
-                var amplitude = waveLevels[i] / 32768f * height / 2f;
+                var x = column + 0.5f;
+                var amplitude = Math.Min(height / 2f, peak / 32768f * height / 2f);
                 if (amplitude < 0.1f) amplitude = 0.1f; // Avoid disappearing lines.
 
                 canvas.DrawLine(
@@ -524,7 +540,7 @@ internal partial class SimaiVisualizerControl : Control
             var visibleTimeRange = ZoomLevel * 2.0;
             var dragScale = visibleTimeRange / Bounds.Width;
             var time = _dragStartTime - deltaX * dragScale;
-            Seek?.Execute(Math.Clamp(time, 0, TrackInfo.Length));
+            Seek?.Execute(ClampAndSnap(time));
         }
     }
 
@@ -539,8 +555,53 @@ internal partial class SimaiVisualizerControl : Control
         }
         else
         {
-            var time = Time - e.Delta.Y;
-            Seek?.Execute(Math.Clamp(time, 0, TrackInfo?.Length ?? 0));
+            if (SnapBeat && e.Delta.Y != 0 && TryGetBeatGrid(Time, out var origin, out var duration))
+            {
+                // From an already-snapped position, fractional wheel deltas must still cross a beat.
+                var beatIndex = Math.Round((Time - origin) / duration);
+                var steps = Math.Max(1, Math.Round(Math.Abs(e.Delta.Y), MidpointRounding.AwayFromZero));
+                Seek?.Execute(ClampAndSnap(origin +
+                    (beatIndex - Math.Sign(e.Delta.Y) * steps) * duration));
+            }
+            else
+                Seek?.Execute(ClampAndSnap(Time - e.Delta.Y));
         }
+    }
+
+    private double ClampAndSnap(double time)
+    {
+        var length = TrackInfo?.Length ?? 0;
+        time = Math.Clamp(time, 0, length);
+        if (SnapBeat && TryGetBeatGrid(time, out var origin, out var duration))
+            time = Math.Clamp(origin + Math.Round((time - origin) / duration) * duration, 0, length);
+        return time;
+    }
+
+    protected virtual bool TryGetBeatGrid(double time, out double origin, out double duration)
+    {
+        origin = duration = 0;
+        if (Chart is null || Chart.IsDisposed || Chart.Timings.IsEmpty) return false;
+
+        var bpm = 0f;
+        foreach (var timing in Chart.Timings)
+        {
+            if (timing.Time + Offset > time && bpm > 0) break;
+            if (timing.Bpm > 0 && timing.Bpm != bpm)
+            {
+                bpm = timing.Bpm;
+                origin = timing.Time + Offset;
+            }
+        }
+        if (bpm <= 0) return false;
+
+        var denominator = 4;
+        if (Signatures is { } signatures)
+            foreach (var signature in signatures)
+            {
+                if (signature.Time + Offset > time) break;
+                if (signature.Denominator > 0) denominator = signature.Denominator;
+            }
+        duration = 60.0 / bpm * 4 / denominator;
+        return double.IsFinite(duration) && duration > 0;
     }
 }

@@ -28,6 +28,7 @@ using MajSimai.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -840,6 +841,23 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
         if (!await OpenChartAsync(folder, newChart: true))
             await ErrorAsync(LangKeys.Gui_NoTrackFile);
+    }
+
+    internal async Task NewCutChartInFolderAsync(IStorageFolder folder, decimal bpm, int beats, int unit, int emptyBars)
+    {
+        var alreadyExists = await HasMaidataAsync(folder);
+        if (!await ConfirmLeaveChartAsync()) return;
+        if (!await OpenChartAsync(folder, newChart: true))
+        {
+            await ErrorAsync(LangKeys.Gui_NoTrackFile);
+            return;
+        }
+        if (alreadyExists || Maidata is null) return;
+
+        // Simai 的 {N} 是每全音符 N 个时间格；每小节有 beats 个这样的格。
+        Maidata.Fumens[0] = $"({bpm.ToString(CultureInfo.InvariantCulture)}){{{unit}}}{new string(',', checked(beats * emptyBars))}";
+        Maidata.Commands.Add(new MutSimaiCommand("clock_count", beats.ToString(CultureInfo.InvariantCulture)));
+        await SaveFileAsync();
     }
     [RelayCommand]
     public async Task OpenFileAsync()

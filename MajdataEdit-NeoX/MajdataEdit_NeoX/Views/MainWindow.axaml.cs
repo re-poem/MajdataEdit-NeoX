@@ -41,6 +41,11 @@ public partial class MainWindow : Window
         Opened += OnOpened;
     }
 
+    private void OpenCutView(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        new CutWindow(DataContext is MainViewModel vm ? vm.NewCutChartInFolderAsync : null).Show(this);
+    }
+
     private async void OnOpened(object? sender, EventArgs e)
     {
         Opened -= OnOpened;

@@ -218,6 +218,7 @@
                     </MenuItem>
                     <MenuItem Header="{ll:Localize Gui_Tools}" CornerRadius="3">
                         <MenuItem Header="{ll:Localize Gui_BpmTap}" Command="{Binding OpenBpmTap}"/>
+                        <MenuItem Header="{ll:Localize Cut_Title}" Click="OpenCutView"/>
                     </MenuItem>
                     <MenuItem Header="{ll:Localize Gui_About}" CornerRadius="3">
                         <MenuItem Header="{ll:Localize Gui_ShortcutOverview}" Command="{Binding OpenShortcut}"/>

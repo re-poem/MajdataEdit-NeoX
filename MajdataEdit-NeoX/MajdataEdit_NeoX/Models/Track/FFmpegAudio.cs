@@ -14,7 +14,7 @@ namespace MajdataEdit_NeoX.Models.Track;
 internal static unsafe partial class FFmpegAudio
 {
     /// <summary>每多少个采样帧取一个峰值。TrackInfo 在这一档上再下采样出更粗的两档。</summary>
-    public const int BaseFrames = 10;
+    public const int BaseFrames = WaveformPeaks.FramesPerPeak;
 
     private const int IoBufferSize = 64 * 1024;
 
@@ -66,73 +66,10 @@ internal static unsafe partial class FFmpegAudio
 
         var input = new MemoryInput(data);
         var inputHandle = GCHandle.Alloc(input);
-        var peaks = new List<short>(data.Length / 4096);
+        var peaks = new WaveformPeaks();
 
         AVFormatContext* format = null;
-        AVCodecContext* codec = null;
-        AVPacket* packet = null;
-        AVFrame* frame = null;
-        SwrContext* resampler = null;
         AVIOContext* io = null;
-        AVChannelLayout inLayout = default;
-        AVChannelLayout outLayout = default;
-
-        // 分组状态：解码是流式的，组边界会跨帧，只能挂在循环外累加
-        var groupMax = 0;
-        var groupFrames = 0;
-        long totalFrames = 0;
-
-        void Collect(short* samples, int count)
-        {
-            for (var i = 0; i < count; i++)
-            {
-                var value = Math.Abs((int)samples[i]); // 先转 int，避免 Math.Abs(short.MinValue) 溢出
-                if (value > groupMax) groupMax = value;
-
-                if (++groupFrames < BaseFrames) continue;
-                peaks.Add((short)Math.Min(groupMax, short.MaxValue));
-                groupMax = 0;
-                groupFrames = 0;
-            }
-
-            totalFrames += count;
-        }
-
-        // 局部函数捕获不了指针局部变量（取址会变成闭包字段），所以解码相关的指针都靠参数传
-        void Convert(AVFrame* decoded, SwrContext* swr)
-        {
-            // 重采样到单声道 S16，采样率保持不变，所以输出帧数 == 输入帧数
-            var capacity = (int)ffmpeg.av_rescale_rnd(
-                ffmpeg.swr_get_delay(swr, decoded->sample_rate) + decoded->nb_samples,
-                decoded->sample_rate, decoded->sample_rate, AVRounding.AV_ROUND_UP);
-            if (capacity <= 0) return;
-
-            var buffer = (short*)ffmpeg.av_malloc((ulong)capacity * sizeof(short));
-            try
-            {
-                byte* output = (byte*)buffer;
-                var produced = ffmpeg.swr_convert(swr, &output, capacity, decoded->extended_data, decoded->nb_samples);
-                Check(produced);
-                Collect(buffer, produced);
-            }
-            finally
-            {
-                ffmpeg.av_free(buffer);
-            }
-        }
-
-        void Drain(AVCodecContext* decoder, AVFrame* decoded, SwrContext* swr)
-        {
-            while (true)
-            {
-                var result = ffmpeg.avcodec_receive_frame(decoder, decoded);
-                if (result == ffmpeg.AVERROR(ffmpeg.EAGAIN) || result == ffmpeg.AVERROR_EOF) return;
-                Check(result);
-
-                try { Convert(decoded, swr); }
-                finally { ffmpeg.av_frame_unref(decoded); }
-            }
-        }
 
         try
         {
@@ -146,57 +83,11 @@ internal static unsafe partial class FFmpegAudio
             if (format is null) throw new OutOfMemoryException("avformat_alloc_context failed.");
             format->pb = io;
             Check(ffmpeg.avformat_open_input(&format, string.Empty, null, null));
-            Check(ffmpeg.avformat_find_stream_info(format, null));
-
-            var streamIndex = ffmpeg.av_find_best_stream(format, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, -1, null, 0);
-            if (streamIndex < 0) throw new InvalidOperationException("No audio stream.");
-            var stream = format->streams[streamIndex];
-
-            var decoder = ffmpeg.avcodec_find_decoder(stream->codecpar->codec_id);
-            if (decoder is null) throw new InvalidOperationException($"No decoder for {stream->codecpar->codec_id}.");
-
-            codec = ffmpeg.avcodec_alloc_context3(decoder);
-            if (codec is null) throw new OutOfMemoryException("avcodec_alloc_context3 failed.");
-            Check(ffmpeg.avcodec_parameters_to_context(codec, stream->codecpar));
-            Check(ffmpeg.avcodec_open2(codec, decoder, null));
-
-            var sampleRate = (uint)codec->sample_rate;
-            if (sampleRate == 0) throw new InvalidOperationException("Decoder reported 0 sample rate.");
-
-            packet = ffmpeg.av_packet_alloc();
-            frame = ffmpeg.av_frame_alloc();
-
-            ffmpeg.av_channel_layout_default(&outLayout, 1);
-            Check(ffmpeg.av_channel_layout_copy(&inLayout, &codec->ch_layout));
-            Check(ffmpeg.swr_alloc_set_opts2(
-                &resampler, &outLayout, AVSampleFormat.AV_SAMPLE_FMT_S16, codec->sample_rate,
-                &inLayout, codec->sample_fmt, codec->sample_rate, 0, null));
-            Check(ffmpeg.swr_init(resampler));
-
-            while (ffmpeg.av_read_frame(format, packet) >= 0)
-            {
-                if (packet->stream_index == streamIndex)
-                {
-                    Check(ffmpeg.avcodec_send_packet(codec, packet));
-                    Drain(codec, frame, resampler);
-                }
-
-                ffmpeg.av_packet_unref(packet);
-            }
-
-            Check(ffmpeg.avcodec_send_packet(codec, null)); // flush
-            Drain(codec, frame, resampler);
-
-            return new Waveform([.. peaks], sampleRate, totalFrames);
+            var sampleRate = DecodePcm(format, 0, (samples, count) => peaks.Append(new ReadOnlySpan<short>(samples, count)));
+            return new Waveform(peaks.ToArray(), sampleRate, peaks.TotalFrames);
         }
         finally
         {
-            if (frame is not null) ffmpeg.av_frame_free(&frame);
-            if (packet is not null) ffmpeg.av_packet_free(&packet);
-            if (resampler is not null) ffmpeg.swr_free(&resampler);
-            if (codec is not null) ffmpeg.avcodec_free_context(&codec);
-            if (inLayout.order != AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_uninit(&inLayout);
-            if (outLayout.order != AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_uninit(&outLayout);
             // 自定义 IO 的 AVIOContext 归调用方所有，avformat_close_input 不会释放它
             if (format is not null) ffmpeg.avformat_close_input(&format);
             if (io is not null)
@@ -213,6 +104,116 @@ internal static unsafe partial class FFmpegAudio
     {
         ArgumentNullException.ThrowIfNull(path);
         return ReadWaveform(File.ReadAllBytes(path));
+    }
+
+    /// <summary>预览用单声道 PCM；与波形解码使用同一套原生 FFmpeg 库。</summary>
+    public static short[] ReadPcm(string path, int outputRate = 44100)
+    {
+        AVFormatContext* format = null;
+        var samples = new List<short>();
+
+        try
+        {
+            Check(ffmpeg.avformat_open_input(&format, path, null, null));
+            DecodePcm(format, outputRate, (buffer, count) =>
+            {
+                for (var i = 0; i < count; i++) samples.Add(buffer[i]);
+            });
+            return [.. samples];
+        }
+        finally
+        {
+            if (format is not null) ffmpeg.avformat_close_input(&format);
+        }
+    }
+
+    private delegate void PcmSink(short* samples, int count);
+
+    // 两种输入都在这里完成解码、重采样和 flush；调用方只决定采样率及如何收集 PCM。
+    private static uint DecodePcm(AVFormatContext* format, int outputRate, PcmSink sink)
+    {
+        AVCodecContext* codec = null;
+        AVPacket* packet = null;
+        AVFrame* frame = null;
+        SwrContext* resampler = null;
+        AVChannelLayout inputLayout = default;
+        AVChannelLayout outputLayout = default;
+
+        void Drain(AVCodecContext* decoder, AVFrame* decoded, SwrContext* swr, int rate)
+        {
+            while (true)
+            {
+                var result = ffmpeg.avcodec_receive_frame(decoder, decoded);
+                if (result == ffmpeg.AVERROR(ffmpeg.EAGAIN) || result == ffmpeg.AVERROR_EOF) break;
+                Check(result);
+                try
+                {
+                    var capacity = (int)ffmpeg.av_rescale_rnd(
+                        ffmpeg.swr_get_delay(swr, decoder->sample_rate) + decoded->nb_samples,
+                        rate, decoder->sample_rate, AVRounding.AV_ROUND_UP);
+                    if (capacity <= 0) continue;
+                    var buffer = (short*)ffmpeg.av_malloc((ulong)capacity * sizeof(short));
+                    if (buffer is null) throw new OutOfMemoryException();
+                    try
+                    {
+                        byte* output = (byte*)buffer;
+                        var count = ffmpeg.swr_convert(swr, &output, capacity, decoded->extended_data, decoded->nb_samples);
+                        Check(count);
+                        sink(buffer, count);
+                    }
+                    finally { ffmpeg.av_free(buffer); }
+                }
+                finally { ffmpeg.av_frame_unref(decoded); }
+            }
+        }
+
+        try
+        {
+            Check(ffmpeg.avformat_find_stream_info(format, null));
+            var index = ffmpeg.av_find_best_stream(format, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, -1, null, 0);
+            Check(index);
+            var stream = format->streams[index];
+            var decoder = ffmpeg.avcodec_find_decoder(stream->codecpar->codec_id);
+            if (decoder is null) throw new InvalidOperationException("No audio decoder.");
+            codec = ffmpeg.avcodec_alloc_context3(decoder);
+            if (codec is null) throw new OutOfMemoryException();
+            Check(ffmpeg.avcodec_parameters_to_context(codec, stream->codecpar));
+            Check(ffmpeg.avcodec_open2(codec, decoder, null));
+            if (codec->sample_rate <= 0) throw new InvalidOperationException("Invalid audio sample rate.");
+            var rate = outputRate == 0 ? codec->sample_rate : outputRate;
+            if (rate <= 0) throw new ArgumentOutOfRangeException(nameof(outputRate));
+
+            ffmpeg.av_channel_layout_default(&outputLayout, 1);
+            Check(ffmpeg.av_channel_layout_copy(&inputLayout, &codec->ch_layout));
+            Check(ffmpeg.swr_alloc_set_opts2(&resampler, &outputLayout, AVSampleFormat.AV_SAMPLE_FMT_S16,
+                rate, &inputLayout, codec->sample_fmt, codec->sample_rate, 0, null));
+            Check(ffmpeg.swr_init(resampler));
+            packet = ffmpeg.av_packet_alloc();
+            frame = ffmpeg.av_frame_alloc();
+            if (packet is null || frame is null) throw new OutOfMemoryException();
+            while (ffmpeg.av_read_frame(format, packet) >= 0)
+            {
+                try
+                {
+                    if (packet->stream_index != index) continue;
+                    Check(ffmpeg.avcodec_send_packet(codec, packet));
+                    Drain(codec, frame, resampler, rate);
+                }
+                finally { ffmpeg.av_packet_unref(packet); }
+            }
+            Check(ffmpeg.avcodec_send_packet(codec, null));
+            Drain(codec, frame, resampler, rate);
+            return (uint)rate;
+        }
+        finally
+        {
+            if (frame is not null) ffmpeg.av_frame_free(&frame);
+            if (packet is not null) ffmpeg.av_packet_free(&packet);
+            if (resampler is not null) ffmpeg.swr_free(&resampler);
+            if (codec is not null) ffmpeg.avcodec_free_context(&codec);
+            if (inputLayout.order != AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_uninit(&inputLayout);
+            if (outputLayout.order != AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_uninit(&outputLayout);
+        }
     }
 
     private static void Check(int error)

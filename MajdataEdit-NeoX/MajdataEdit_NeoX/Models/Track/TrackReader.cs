@@ -30,6 +30,19 @@ public sealed class TrackInfo
     {
     }
 
+    internal TrackInfo(ReadOnlySpan<short> pcm, int sampleRate, float gain = 1)
+        : this(BuildWaveform(pcm, sampleRate, gain))
+    {
+    }
+
+    private static FFmpegAudio.Waveform BuildWaveform(ReadOnlySpan<short> pcm, int sampleRate, float gain)
+    {
+        if (sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRate));
+        var peaks = new WaveformPeaks(gain);
+        peaks.Append(pcm);
+        return new FFmpegAudio.Waveform(peaks.ToArray(), (uint)sampleRate, peaks.TotalFrames);
+    }
+
     private TrackInfo(FFmpegAudio.Waveform waveform)
     {
         if (waveform.TotalFrames == 0 || waveform.SampleRate == 0)

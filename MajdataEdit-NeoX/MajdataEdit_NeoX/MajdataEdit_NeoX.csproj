@@ -42,6 +42,7 @@
 		<PackageReference Include="Lingfeng-bbben.MajSimai" />
 		<PackageReference Include="MajProtocol.Standard" />
 		<PackageReference Include="MessageBox.Avalonia" />
+		<PackageReference Include="Miniaudio-CS" />
 		<PackageReference Include="Microsoft.Data.Sqlite" />
 		<PackageReference Include="NuGet.Versioning" />
 		<PackageReference Include="NLua" />
