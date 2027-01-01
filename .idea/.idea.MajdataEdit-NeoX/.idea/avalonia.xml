@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AvaloniaProject">
+    <option name="projectPerEditor">
+      <map>
+        <entry key="MajdataEdit-NeoX/MajdataEdit_NeoX/App.axaml" value="MajdataEdit-NeoX/MajdataEdit_NeoX.Desktop/MajdataEdit_NeoX.Desktop.csproj" />
+      </map>
+    </option>
+  </component>
+</project>

@@ -16,7 +16,7 @@
                              BorderThickness="0.5"
                              Margin="5"
                              Padding="5"
-                             FontFamily="Cascadia Code,Consolas,Menlo,Monospace"
+                             FontFamily="{StaticResource EditorFont}"
 
                              WordWrap="{Binding #Root.WordWrap}"
                              />
