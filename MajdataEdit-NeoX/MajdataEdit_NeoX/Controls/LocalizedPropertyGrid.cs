@@ -17,6 +17,8 @@ public class LocalizedPropertyGrid : PropertyGrid
 {
     public LocalizedPropertyGrid()
     {
+        DefaultOptionsButton.IsVisible = false;
+        DefaultOptionsButton.IsHitTestVisible = false;
         CustomNameBlock += OnCustomNameBlock;
         Factories.AddFactory(new LanguageCellEditFactory());
     }
