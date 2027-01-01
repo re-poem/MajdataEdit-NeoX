@@ -17,7 +17,7 @@
     <PackageVersion Include="Avalonia.Android" Version="12.2.2" />
     <PackageVersion Include="AvaloniaEdit.TextMate" Version="12.0.0" />
     <PackageVersion Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
-    <PackageVersion Include="bodong.Avalonia.PropertyGrid" Version="12.2.1" />
+    <PackageVersion Include="bodong.Avalonia.PropertyGrid" Version="12.2.2.1" />
     <PackageVersion Include="Cimai" Version="1.2.1" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Dock.Avalonia" Version="12.1.0.12" />
@@ -28,7 +28,7 @@
     <PackageVersion Include="Dock.Serializer.SystemTextJson" Version="12.2.0" />
     <!-- 波形解码用 ffmpeg，原生库：桌面随同目录部署的 MajdataViewX 分发（运行期 MajEnv.FFmpegLibraryPath 引用），
          移动端由 Android/iOS csproj 打进包体。见 Models/Track/FfmpegAudio.cs -->
-    <PackageVersion Include="EasyShm" Version="0.0.2" />
+    <PackageVersion Include="EasyShm" Version="1.0.0" />
     <PackageVersion Include="FFmpeg.AutoGen" Version="9.0.1.1" />
     <PackageVersion Include="FluentAvaloniaUI" Version="3.1.0" />
     <PackageVersion Include="Lingfeng-bbben.MajSimai" Version="3.0.1" />
