@@ -33,8 +33,9 @@ env:
   # 版本号在主项目 csproj；可执行文件的发布配置（FolderProfile.pubxml）挂在 Desktop 项目下
   VERSION_CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX/MajdataEdit_NeoX.csproj
   DESKTOP_CSPROJ: MajdataEdit-NeoX/MajdataEdit_NeoX.Desktop/MajdataEdit_NeoX.Desktop.csproj
-  # linux / mac 包用仓库里的图标现做（win 用 exe 自带的图标）
-  ICON_ICO: MajdataEdit-NeoX/MajdataEdit_NeoX/Assets/favicon.ico
+  # linux / mac 包直接用仓库里的 PNG 图标（win 用 exe 自带的图标）。
+  # 别在 runner 上从 ico 现做：ubuntu-latest 没装 ImageMagick，失败后静默退回 Velopack 内置图标。
+  ICON_PNG: MajdataEdit-NeoX/MajdataEdit_NeoX/Assets/favicon.png
 
 permissions:
   contents: write
@@ -371,18 +372,6 @@ jobs:
           dotnet tool install --global vpk --version "$VPK_VERSION"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
-      # AppImage 要 png 图标；从仓库里的 favicon 现做，做不出来就让 vpk 用内置图标
-      - name: Prepare app icon
-        id: icon
-        run: |
-          set -euo pipefail
-          arg=""
-          if convert "${ICON_ICO}[0]" icon.png >/dev/null 2>&1 && [ -s icon.png ]; then
-            arg="--icon icon.png"
-          fi
-          echo "arg=$arg" >> "$GITHUB_OUTPUT"
-          echo "Icon arg: ${arg:-<builtin>}"
-
       # 输出目录是空的，vpk 找不到上一版就不出 delta；先把上一版 full 包从发布仓库拉回来，
       # 拉不到就拿 warning 退化（脚本自己兜底，continue-on-error 只防脚本本身出错）
       - name: Fetch previous release (for delta)
@@ -404,7 +393,7 @@ jobs:
             --packTitle 'MajdataEdit-NeoX' \
             --packAuthors 're-poem' \
             --outputDir Releases \
-            ${{ steps.icon.outputs.arg }}
+            --icon "$ICON_PNG"
 
       # 上一版 full 包只给 delta 用，别跟着 artifact 传（体积翻倍，下载容易断）
       - name: Drop previous package
@@ -479,19 +468,19 @@ jobs:
           dotnet tool install --global vpk --version "$VPK_VERSION"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
-      # Velopack 自动生成 .app 时只收 .icns（不给就用内置图标），用仓库里的 favicon 现做
+      # Velopack 自动生成 .app 时只收 .icns（不给就用内置图标），用仓库里的 PNG 现做
       - name: Prepare app icon
         id: icon
         shell: bash
         run: |
           set -euo pipefail
           arg=""
-          if sips -s format png "$ICON_ICO" --out icon.png >/dev/null 2>&1 && [ -s icon.png ]; then
+          if [ -s "$ICON_PNG" ]; then
             rm -rf AppIcon.iconset
             mkdir -p AppIcon.iconset
             for size in 16 32 128 256 512; do
-              sips -z "$size" "$size" icon.png --out "AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
-              sips -z "$((size * 2))" "$((size * 2))" icon.png --out "AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+              sips -z "$size" "$size" "$ICON_PNG" --out "AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+              sips -z "$((size * 2))" "$((size * 2))" "$ICON_PNG" --out "AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
             done
             if iconutil -c icns AppIcon.iconset -o icon.icns >/dev/null 2>&1 && [ -s icon.icns ]; then
               arg="--icon icon.icns"
